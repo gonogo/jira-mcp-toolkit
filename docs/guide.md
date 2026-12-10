@@ -110,9 +110,9 @@ The script will:
 1. **Pull the pinned Docker image.** "Pull" means download it. "Pinned" means it always uses one exact version (see below).
 2. **Ask for your site URL, email and project filter.** It looks up your Cloud ID and sets `JIRA_URL` to the scoped-token gateway. Site URL and project filter have defaults; email does not.
 3. **Ask which profile to install:** **readonly**, **writes**, or **both**. Enter keeps readonly. The next step shows the scopes that profile needs.
-4. **Save your scoped token in Keychain** as `jira-mcp-token`, or keep the one that's already there. You type the token at a hidden prompt.
+4. **Save your scoped token in Keychain** as `jira-mcp-token`, or keep the one that's already there. You type the token at a hidden prompt. Setup then **calls Jira `/myself`** with that token against the gateway URL and will not continue until auth succeeds.
 5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination via the checklist. Enter keeps cursor only.
-6. **Make a backup of each selected config file, then merge in only the Jira entries.** "Merge" means it adds or updates just the Jira server entries in the file and leaves everything else as it was.
+6. **Make a backup of each selected config file, then merge in the Jira entries.** If only one of `jira` / `jira-readonly` is being installed and the other already exists, setup **syncs shared env** (gateway URL, email, projects filter, image) onto that sibling so the two cannot drift.
 7. **Offer to install Kontext.** This is recommended but not required. Enter accepts the recommended Yes.
 
 When finished it prints a short summary of what was configured.
@@ -242,7 +242,9 @@ kontext doctor
 | Symptom | What to check |
 |---|---|
 | The assistant has no Jira tools | Fully quit and restart the AI app. Then open its config file (see the table above) and check that the profile you expected is there. |
-| `401 Unauthorized` / auth failures with a fresh token | Almost always a **scoped token + wrong URL**. `JIRA_URL` must be `https://api.atlassian.com/ex/jira/<cloudId>`, not `https://….atlassian.net`. Re-run setup so it resolves the Cloud ID, or fix `JIRA_URL` in the agent config and restart the app. Also confirm you created **Create API token with scopes** (not an unscoped token) and included the scopes for your profile. |
+| `401 Unauthorized` / auth failures with a fresh token | Almost always a **scoped token + wrong URL**. `JIRA_URL` must be `https://api.atlassian.com/ex/jira/<cloudId>`, not `https://….atlassian.net`. Re-run setup so it resolves the Cloud ID and passes the `/myself` check, or fix `JIRA_URL` in the agent config and restart the app. Also confirm you created **Create API token with scopes** (not an unscoped token) and included the scopes for your profile. |
+| `outside the configured JIRA_PROJECTS_FILTER or could not be verified` | Often a **disguised auth failure** (401), not a wrong projects filter. Confirm both `jira` and `jira-readonly` use the same gateway `JIRA_URL`, re-run setup so the credential check passes, then restart the agent. |
+| `jira` and `jira-readonly` disagree on `JIRA_URL` | One profile was updated without the other. Re-run setup (sibling sync fixes shared env) or align both to `https://api.atlassian.com/ex/jira/<cloudId>`. |
 | Empty results or permission errors on search/get | The token may be missing `read:jira-work`, or your Atlassian user lacks Browse Projects on that project. Check scopes and the projects filter. |
 | "no Keychain item" or a missing-credential error | The token isn't in the key store. From the repo root, run `./scripts/macos/store-token.sh` (macOS) or `.\scripts\windows\store-token.ps1` (Windows), or just run setup again. |
 | Cloud ID lookup failed during setup | Open `https://<your-site>.atlassian.net/_edge/tenant_info` in a browser, copy the `cloudId` UUID, and paste it when setup asks. |

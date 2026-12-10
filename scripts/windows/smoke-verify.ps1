@@ -85,6 +85,42 @@ Test-GatewayUrl (Join-Path $env:USERPROFILE ".cursor\mcp.json")
 Test-GatewayUrl (Join-Path $env:USERPROFILE ".claude.json")
 Test-GatewayUrl (Join-Path $env:APPDATA "Code\User\mcp.json")
 
+function Test-MatchingJiraUrls([string]$Path) {
+    if (-not (Test-Path $Path)) { return }
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+    if (-not $py) {
+        Info "Python missing — skip matching JIRA_URL check for $Path"
+        return
+    }
+    $code = @'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+servers = data.get("mcpServers") or data.get("servers") or {}
+urls = {}
+for name in ("jira", "jira-readonly"):
+    entry = servers.get(name)
+    if not isinstance(entry, dict):
+        continue
+    urls[name] = str((entry.get("env") or {}).get("JIRA_URL") or "")
+if len(urls) >= 2 and list(urls.values())[0] != list(urls.values())[1]:
+    print(f"jira={urls.get('jira')!r} jira-readonly={urls.get('jira-readonly')!r}")
+    sys.exit(1)
+sys.exit(0)
+'@
+    & $py.Source -c $code $Path
+    if ($LASTEXITCODE -eq 0) {
+        Pass "jira / jira-readonly JIRA_URL match in $Path (or only one present)"
+    } else {
+        Fail "jira and jira-readonly JIRA_URL differ in $Path (re-run setup to sync sibling env)"
+    }
+}
+
+Test-MatchingJiraUrls (Join-Path $env:USERPROFILE ".cursor\mcp.json")
+Test-MatchingJiraUrls (Join-Path $env:USERPROFILE ".claude.json")
+Test-MatchingJiraUrls (Join-Path $env:APPDATA "Code\User\mcp.json")
+
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     docker image inspect $Image 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { Pass "Docker image present: $Image" }

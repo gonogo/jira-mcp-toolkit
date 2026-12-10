@@ -14,7 +14,7 @@ This repo stands alone. It does not change any other project.
    - **Readonly** (default): classic scope `read:jira-work`
    - **Writes** (optional profile): classic scopes `read:jira-work`, `write:jira-work`, `read:jira-user`
    - Prefer a short expiry. Do **not** grant delete or admin scopes.
-2. Run setup from the **repo root**. You'll paste the token when asked (it goes into the OS key store, not a config file). Setup asks for your browser site URL (e.g. `https://eaflood.atlassian.net`), looks up the Cloud ID, and stores the **gateway** URL scoped tokens require: `https://api.atlassian.com/ex/jira/<cloudId>`.
+2. Run setup from the **repo root**. You'll paste the token when asked (it goes into the OS key store, not a config file). Setup asks for your browser site URL (e.g. `https://eaflood.atlassian.net`), looks up the Cloud ID, stores the **gateway** URL scoped tokens require (`https://api.atlassian.com/ex/jira/<cloudId>`), **verifies** email+token with a live `/myself` call, and keeps `jira` / `jira-readonly` gateway settings in sync if both exist.
 
 Full token steps and troubleshooting: [Scoped API tokens](docs/guide.md#scoped-api-tokens).
 

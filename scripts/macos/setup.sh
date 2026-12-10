@@ -211,6 +211,77 @@ print(cid)
   return 0
 }
 
+remind_scoped_token() {
+  echo
+  warn "Scoped token auth failed against the gateway."
+  echo "Confirm all of:"
+  echo "  • Token from ${C_BOLD}Create API token with scopes${C_RESET} (not an unscoped token)"
+  echo "  • App ${C_BOLD}Jira${C_RESET}; classic scopes for this profile:"
+  if (( INSTALL_WRITE )); then
+    echo "      ${C_BOLD}${WRITE_SCOPES}${C_RESET}"
+  else
+    echo "      ${C_BOLD}${READONLY_SCOPES}${C_RESET}"
+  fi
+  echo "  • Email matches the Atlassian account that owns the token"
+  echo "  • API URL is the gateway (setup set: $JIRA_URL)"
+  echo "Details: $ROOT/docs/guide.md#scoped-api-tokens"
+  echo
+}
+
+# verify_jira_auth -> 0 on success; prints account display name via ok()
+# Sets VERIFY_HTTP to the status code (or 000 on transport failure).
+verify_jira_auth() {
+  local token http body display
+  VERIFY_HTTP="000"
+  if ! token="$(security find-generic-password -a "$USER" -s "jira-mcp-token" -w 2>/dev/null)"; then
+    err "No Keychain item jira-mcp-token."
+    return 1
+  fi
+  if [[ -z "$token" ]]; then
+    err "Keychain item jira-mcp-token is empty."
+    return 1
+  fi
+
+  info "Checking credentials against ${JIRA_URL}/rest/api/3/myself…"
+  body="$(mktemp)"
+  http="$(
+    curl --silent --show-error --max-time 20 \
+      -o "$body" -w "%{http_code}" \
+      -u "${JIRA_USERNAME}:${token}" \
+      -H "Accept: application/json" \
+      "${JIRA_URL}/rest/api/3/myself" 2>/dev/null
+  )" || http="000"
+  unset token
+  VERIFY_HTTP="$http"
+
+  if [[ "$http" == "200" ]]; then
+    display="$(
+      python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(1)
+name = d.get("displayName") or d.get("emailAddress") or d.get("accountId") or "authenticated"
+print(name)
+' "$body" 2>/dev/null
+    )" || display="authenticated"
+    rm -f "$body"
+    ok "Authenticated as ${display}"
+    return 0
+  fi
+
+  if [[ "$http" == "401" || "$http" == "403" ]]; then
+    err "Jira returned HTTP ${http} (authentication/authorization failed)."
+  elif [[ "$http" == "000" ]]; then
+    err "Could not reach ${JIRA_URL} (network or TLS error)."
+  else
+    err "Jira returned HTTP ${http} for /myself."
+  fi
+  rm -f "$body"
+  return 1
+}
+
 summary_panel() {
   local api_url="$1" site_url="$2" email="$3" filter="$4" profiles="$5" agents="$6" kontext="$7"
   echo
@@ -342,6 +413,28 @@ else
   ok "Token stored in Keychain"
 fi
 
+echo
+while true; do
+  if verify_jira_auth; then
+    break
+  fi
+  if [[ "${VERIFY_HTTP:-}" == "401" || "${VERIFY_HTTP:-}" == "403" ]]; then
+    remind_scoped_token
+    if ! confirm "Store a new scoped token in Keychain and retry?" Y; then
+      err "Setup stopped: Jira credentials were not verified."
+      exit 1
+    fi
+    bash "$ROOT/scripts/macos/store-token.sh"
+    ok "Token updated in Keychain"
+    continue
+  fi
+  # Network / unexpected HTTP
+  if ! confirm "Retry the credential check?" Y; then
+    err "Setup stopped: could not verify Jira credentials."
+    exit 1
+  fi
+done
+
 # --- 5. Agents ---
 step 5 "Agents"
 menu_multi "Which AI apps should get this MCP config? (default: cursor)" "1" \
@@ -396,6 +489,80 @@ with open(out, "w", encoding="utf-8") as f:
 PY
 }
 
+# If only one profile is being installed, refresh shared env on an existing sibling
+# (jira <-> jira-readonly) so gateway URL / email / filter / image cannot drift.
+sync_sibling_env() {
+  local config="$1" servers_key="$2" entries_file="$3"
+  python3 - "$config" "$servers_key" "$entries_file" <<'PY' || return 1
+import json, os, sys
+from pathlib import Path
+
+config_path = Path(sys.argv[1])
+servers_key = sys.argv[2]
+entries_path = Path(sys.argv[3])
+pair = ("jira-readonly", "jira")
+
+entries = json.loads(entries_path.read_text(encoding="utf-8"))
+if not config_path.exists():
+    sys.exit(0)
+try:
+    config = json.loads(config_path.read_text(encoding="utf-8") or "{}")
+except Exception:
+    sys.exit(0)
+servers = config.get(servers_key) or {}
+if not isinstance(servers, dict):
+    sys.exit(0)
+
+url = os.environ["JIRA_URL"]
+email = os.environ["JIRA_USERNAME"]
+filt = os.environ["JIRA_PROJECTS_FILTER"]
+image = os.environ["IMAGE"]
+shared = {
+    "JIRA_URL": url,
+    "JIRA_USERNAME": email,
+    "JIRA_PROJECTS_FILTER": filt,
+    "MCP_ATLASSIAN_IMAGE": image,
+}
+
+synced = []
+for name in pair:
+    if name in entries:
+        continue
+    sibling = servers.get(name)
+    if not isinstance(sibling, dict):
+        continue
+    env = sibling.get("env")
+    if not isinstance(env, dict):
+        env = {}
+        sibling["env"] = env
+    for k, v in shared.items():
+        env[k] = v
+    entries[name] = sibling
+    synced.append(name)
+
+entries_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+if synced:
+    print(",".join(synced))
+PY
+}
+
+merge_agent_config() {
+  local label="$1" config="$2" servers_key="$3"
+  shift 3
+  local extra_args=("$@")
+  local entries_for_merge
+  entries_for_merge="$(mktemp)"
+  cp "$TMP_ENTRIES" "$entries_for_merge"
+  local synced
+  synced="$(sync_sibling_env "$config" "$servers_key" "$entries_for_merge" || true)"
+  if [[ -n "${synced:-}" ]]; then
+    info "Also syncing shared Jira env on existing: ${synced//,/, }"
+  fi
+  python3 "$MERGE" --config "$config" --servers-key "$servers_key" --entries "$entries_for_merge" "${extra_args[@]}"
+  rm -f "$entries_for_merge"
+  ok "$label config updated"
+}
+
 export ROOT JIRA_URL JIRA_USERNAME JIRA_PROJECTS_FILTER IMAGE
 export INSTALL_READONLY INSTALL_WRITE READONLY_TOOLS WRITE_TOOLS
 
@@ -408,22 +575,19 @@ MERGE="$ROOT/scripts/merge-mcp.py"
 if (( INSTALL_CURSOR )); then
   info "Cursor (~/.cursor/mcp.json)"
   mkdir -p "$HOME/.cursor"
-  python3 "$MERGE" --config "$HOME/.cursor/mcp.json" --servers-key mcpServers --entries "$TMP_ENTRIES"
-  ok "Cursor config updated"
+  merge_agent_config "Cursor" "$HOME/.cursor/mcp.json" mcpServers
 fi
 
 if (( INSTALL_CLAUDE )); then
   info "Claude Code (~/.claude.json)"
-  python3 "$MERGE" --config "$HOME/.claude.json" --servers-key mcpServers --entries "$TMP_ENTRIES"
-  ok "Claude Code config updated"
+  merge_agent_config "Claude Code" "$HOME/.claude.json" mcpServers
 fi
 
 if (( INSTALL_VSCODE )); then
   VSCODE_MCP="$HOME/Library/Application Support/Code/User/mcp.json"
   info "VS Code ($VSCODE_MCP)"
   mkdir -p "$(dirname "$VSCODE_MCP")"
-  python3 "$MERGE" --config "$VSCODE_MCP" --servers-key servers --entries "$TMP_ENTRIES" --vscode-stdio
-  ok "VS Code config updated"
+  merge_agent_config "VS Code" "$VSCODE_MCP" servers --vscode-stdio
 fi
 
 # --- 7. Kontext ---

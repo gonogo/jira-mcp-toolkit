@@ -73,11 +73,12 @@ check_no_token "$HOME/Library/Application Support/Code/User/mcp.json"
 
 # 1b) Scoped tokens need the Atlassian gateway URL in JIRA_URL
 check_gateway_url() {
-  local file="$1"
+  local file="$1" status=0 detail=""
   if [[ ! -f "$file" ]]; then
     return
   fi
-  python3 - "$file" <<'PY'
+  set +e
+  detail="$(python3 - "$file" <<'PY'
 import json, sys
 path = sys.argv[1]
 try:
@@ -101,19 +102,66 @@ if bad:
     sys.exit(1)
 sys.exit(0)
 PY
-  local status=$?
+)"
+  status=$?
+  set -e
   if [[ $status -eq 0 ]]; then
     pass "JIRA_URL uses scoped-token gateway in $file (or no jira entries)"
   elif [[ $status -eq 2 ]]; then
     info "could not parse $file for JIRA_URL check"
   else
-    fail "JIRA_URL must be https://api.atlassian.com/ex/jira/<cloudId> in $file (scoped tokens fail on *.atlassian.net)"
+    fail "JIRA_URL must be https://api.atlassian.com/ex/jira/<cloudId> in $file (scoped tokens fail on *.atlassian.net)${detail:+ — $detail}"
   fi
 }
 
 check_gateway_url "$HOME/.cursor/mcp.json"
 check_gateway_url "$HOME/.claude.json"
 check_gateway_url "$HOME/Library/Application Support/Code/User/mcp.json"
+
+# 1c) jira and jira-readonly must share the same JIRA_URL when both exist
+check_matching_jira_urls() {
+  local file="$1" status=0 detail=""
+  if [[ ! -f "$file" ]]; then
+    return
+  fi
+  set +e
+  detail="$(python3 - "$file" <<'PY'
+import json, sys
+path = sys.argv[1]
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except Exception:
+    sys.exit(2)
+servers = data.get("mcpServers") or data.get("servers") or {}
+urls = {}
+for name in ("jira", "jira-readonly"):
+    entry = servers.get(name)
+    if not isinstance(entry, dict):
+        continue
+    urls[name] = str((entry.get("env") or {}).get("JIRA_URL") or "")
+if len(urls) < 2:
+    sys.exit(0)
+vals = list(urls.values())
+if vals[0] == vals[1]:
+    sys.exit(0)
+print(f"jira={urls.get('jira')!r} jira-readonly={urls.get('jira-readonly')!r}")
+sys.exit(1)
+PY
+)"
+  status=$?
+  set -e
+  if [[ $status -eq 0 ]]; then
+    pass "jira / jira-readonly JIRA_URL match in $file (or only one present)"
+  elif [[ $status -eq 2 ]]; then
+    info "could not parse $file for matching JIRA_URL check"
+  else
+    fail "jira and jira-readonly JIRA_URL differ in $file (re-run setup to sync sibling env)${detail:+ — $detail}"
+  fi
+}
+
+check_matching_jira_urls "$HOME/.cursor/mcp.json"
+check_matching_jira_urls "$HOME/.claude.json"
+check_matching_jira_urls "$HOME/Library/Application Support/Code/User/mcp.json"
 
 # 2) Docker image present
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then

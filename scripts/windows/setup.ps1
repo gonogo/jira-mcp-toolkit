@@ -171,6 +171,69 @@ function Resolve-CloudId([string]$SiteUrl) {
     return $cloudId
 }
 
+function Show-ScopedTokenReminder {
+    Write-Host ""
+    Write-Warn "Scoped token auth failed against the gateway."
+    Write-Host "Confirm all of:"
+    Write-Host "  • Token from Create API token with scopes (not an unscoped token)"
+    Write-Host "  • App Jira; classic scopes for this profile:"
+    if ($installWrite) {
+        Write-Host "      $WriteScopes"
+    } else {
+        Write-Host "      $ReadonlyScopes"
+    }
+    Write-Host "  • Email matches the Atlassian account that owns the token"
+    Write-Host "  • API URL is the gateway (setup set: $JiraUrl)"
+    Write-Host ("Details: {0}" -f (Join-Path $Root "docs\guide.md#scoped-api-tokens"))
+    Write-Host ""
+}
+
+# Returns $true on success. Sets script:VerifyHttp to status code (or 0 on transport failure).
+function Test-JiraAuth {
+    $script:VerifyHttp = 0
+    $cred = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
+    if (-not $cred) {
+        Write-Err "No Credential Manager target jira-mcp-token."
+        return $false
+    }
+    $token = $cred.GetNetworkCredential().Password
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        Write-Err "Credential Manager target jira-mcp-token is empty."
+        return $false
+    }
+
+    Write-Info "Checking credentials against $JiraUrl/rest/api/3/myself…"
+    $pair = "{0}:{1}" -f $JiraUsername, $token
+    $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair))
+    $headers = @{
+        Authorization = "Basic $basic"
+        Accept        = "application/json"
+    }
+    try {
+        $resp = Invoke-WebRequest -Uri "$JiraUrl/rest/api/3/myself" -Headers $headers -Method Get -TimeoutSec 20 -UseBasicParsing
+        $script:VerifyHttp = [int]$resp.StatusCode
+        $display = "authenticated"
+        try {
+            $obj = $resp.Content | ConvertFrom-Json
+            if ($obj.displayName) { $display = [string]$obj.displayName }
+            elseif ($obj.emailAddress) { $display = [string]$obj.emailAddress }
+            elseif ($obj.accountId) { $display = [string]$obj.accountId }
+        } catch {}
+        Write-Ok "Authenticated as $display"
+        return $true
+    } catch {
+        $ex = $_.Exception
+        if ($ex.Response -and $ex.Response.StatusCode) {
+            $script:VerifyHttp = [int]$ex.Response.StatusCode
+            Write-Err ("Jira returned HTTP {0} (authentication/authorization failed)." -f $script:VerifyHttp)
+        } else {
+            $script:VerifyHttp = 0
+            Write-Err "Could not reach $JiraUrl (network or TLS error)."
+        }
+        return $false
+    }
+}
+
 function Show-Summary(
     [string]$ApiUrl,
     [string]$SiteUrl,
@@ -314,6 +377,25 @@ if ($existing) {
     Write-Ok "Token stored in Credential Manager"
 }
 
+Write-Host ""
+while ($true) {
+    if (Test-JiraAuth) { break }
+    if ($script:VerifyHttp -eq 401 -or $script:VerifyHttp -eq 403) {
+        Show-ScopedTokenReminder
+        if (-not (Read-Confirm "Store a new scoped token in Credential Manager and retry?" "Y")) {
+            Write-Err "Setup stopped: Jira credentials were not verified."
+            throw "Jira credentials were not verified."
+        }
+        & (Join-Path $Root "scripts\windows\store-token.ps1")
+        Write-Ok "Token updated in Credential Manager"
+        continue
+    }
+    if (-not (Read-Confirm "Retry the credential check?" "Y")) {
+        Write-Err "Setup stopped: could not verify Jira credentials."
+        throw "Could not verify Jira credentials."
+    }
+}
+
 # --- 5. Agents ---
 Show-Step 5 "Agents"
 $agentIndexes = Read-MenuMulti `
@@ -366,25 +448,91 @@ if ($installWrite) {
     $entries["jira"] = New-ServerEntry $WriteTools
 }
 
-$tmpEntries = Join-Path $env:TEMP ("hardened-jira-mcp-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
-ConvertTo-Json -InputObject $entries -Depth 8 | Set-Content -Path $tmpEntries -Encoding UTF8
+$tmpEntriesBase = Join-Path $env:TEMP ("hardened-jira-mcp-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
+ConvertTo-Json -InputObject $entries -Depth 8 | Set-Content -Path $tmpEntriesBase -Encoding UTF8
 
-function Invoke-Merge([string]$ConfigPath, [string]$ServersKey, [switch]$VscodeStdio) {
+function Sync-SiblingEnv([string]$ConfigPath, [string]$ServersKey, [string]$EntriesPath) {
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+    if (-not $py) { return $null }
+    $code = @'
+import json, os, sys
+from pathlib import Path
+config_path = Path(sys.argv[1])
+servers_key = sys.argv[2]
+entries_path = Path(sys.argv[3])
+pair = ("jira-readonly", "jira")
+entries = json.loads(entries_path.read_text(encoding="utf-8"))
+if not config_path.exists():
+    sys.exit(0)
+try:
+    config = json.loads(config_path.read_text(encoding="utf-8") or "{}")
+except Exception:
+    sys.exit(0)
+servers = config.get(servers_key) or {}
+if not isinstance(servers, dict):
+    sys.exit(0)
+shared = {
+    "JIRA_URL": os.environ["JIRA_URL"],
+    "JIRA_USERNAME": os.environ["JIRA_USERNAME"],
+    "JIRA_PROJECTS_FILTER": os.environ["JIRA_PROJECTS_FILTER"],
+    "MCP_ATLASSIAN_IMAGE": os.environ["MCP_ATLASSIAN_IMAGE"],
+}
+synced = []
+for name in pair:
+    if name in entries:
+        continue
+    sibling = servers.get(name)
+    if not isinstance(sibling, dict):
+        continue
+    env = sibling.get("env")
+    if not isinstance(env, dict):
+        env = {}
+        sibling["env"] = env
+    for k, v in shared.items():
+        env[k] = v
+    entries[name] = sibling
+    synced.append(name)
+entries_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+if synced:
+    print(",".join(synced))
+'@
+    $env:JIRA_URL = $JiraUrl
+    $env:JIRA_USERNAME = $JiraUsername
+    $env:JIRA_PROJECTS_FILTER = $JiraProjectsFilter
+    $env:MCP_ATLASSIAN_IMAGE = $Image
+    $out = & $py.Source -c $code $ConfigPath $ServersKey $EntriesPath 2>$null
+    if ($LASTEXITCODE -eq 0 -and $out) { return [string]$out }
+    return $null
+}
+
+function Invoke-Merge([string]$Label, [string]$ConfigPath, [string]$ServersKey, [switch]$VscodeStdio) {
     $py = Get-Command python -ErrorAction SilentlyContinue
     if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
     if (-not $py) {
         throw "Python is required to merge MCP config safely. Install Python 3 and re-run."
     }
-    $merge = Join-Path $Root "scripts\merge-mcp.py"
-    $argsList = @(
-        $merge,
-        "--config", $ConfigPath,
-        "--servers-key", $ServersKey,
-        "--entries", $tmpEntries
-    )
-    if ($VscodeStdio) { $argsList += "--vscode-stdio" }
-    & $py.Source @argsList
-    if ($LASTEXITCODE -ne 0) { throw "merge-mcp.py failed for $ConfigPath" }
+    $entriesForMerge = Join-Path $env:TEMP ("hardened-jira-mcp-entries-merge-{0}.json" -f [guid]::NewGuid().ToString("N"))
+    Copy-Item -Force $tmpEntriesBase $entriesForMerge
+    try {
+        $synced = Sync-SiblingEnv -ConfigPath $ConfigPath -ServersKey $ServersKey -EntriesPath $entriesForMerge
+        if ($synced) {
+            Write-Info ("Also syncing shared Jira env on existing: {0}" -f ($synced -replace ',', ', '))
+        }
+        $merge = Join-Path $Root "scripts\merge-mcp.py"
+        $argsList = @(
+            $merge,
+            "--config", $ConfigPath,
+            "--servers-key", $ServersKey,
+            "--entries", $entriesForMerge
+        )
+        if ($VscodeStdio) { $argsList += "--vscode-stdio" }
+        & $py.Source @argsList
+        if ($LASTEXITCODE -ne 0) { throw "merge-mcp.py failed for $ConfigPath" }
+        Write-Ok "$Label config updated"
+    } finally {
+        Remove-Item -Force $entriesForMerge -ErrorAction SilentlyContinue
+    }
 }
 
 try {
@@ -392,27 +540,24 @@ try {
         $cursorMcp = Join-Path $env:USERPROFILE ".cursor\mcp.json"
         Write-Info "Cursor ($cursorMcp)"
         New-Item -ItemType Directory -Force -Path (Split-Path $cursorMcp) | Out-Null
-        Invoke-Merge -ConfigPath $cursorMcp -ServersKey "mcpServers"
-        Write-Ok "Cursor config updated"
+        Invoke-Merge -Label "Cursor" -ConfigPath $cursorMcp -ServersKey "mcpServers"
     }
 
     if ($installClaude) {
         $claudeJson = Join-Path $env:USERPROFILE ".claude.json"
         Write-Info "Claude Code ($claudeJson)"
-        Invoke-Merge -ConfigPath $claudeJson -ServersKey "mcpServers"
-        Write-Ok "Claude Code config updated"
+        Invoke-Merge -Label "Claude Code" -ConfigPath $claudeJson -ServersKey "mcpServers"
     }
 
     if ($installVscode) {
         $vscodeMcp = Join-Path $env:APPDATA "Code\User\mcp.json"
         Write-Info "VS Code ($vscodeMcp)"
         New-Item -ItemType Directory -Force -Path (Split-Path $vscodeMcp) | Out-Null
-        Invoke-Merge -ConfigPath $vscodeMcp -ServersKey "servers" -VscodeStdio
-        Write-Ok "VS Code config updated"
+        Invoke-Merge -Label "VS Code" -ConfigPath $vscodeMcp -ServersKey "servers" -VscodeStdio
     }
 }
 finally {
-    Remove-Item -Force $tmpEntries -ErrorAction SilentlyContinue
+    Remove-Item -Force $tmpEntriesBase -ErrorAction SilentlyContinue
 }
 
 # --- 7. Kontext ---
