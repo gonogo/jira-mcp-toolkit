@@ -7,6 +7,7 @@ SERVICE="${JIRA_KEYCHAIN_SERVICE:-jira-mcp-token}"
 
 echo "Storing Jira API token in Keychain as service '${SERVICE}' (account: ${ACCOUNT})."
 echo "Paste the token when prompted. It will not be echoed."
-security add-generic-password -a "$ACCOUNT" -s "$SERVICE" -w -U
+# -w must be last so security prompts for the password; -U before it updates in place.
+security add-generic-password -a "$ACCOUNT" -s "$SERVICE" -U -w
 
 echo "Stored. On first MCP launch, allow Keychain access when macOS prompts."
