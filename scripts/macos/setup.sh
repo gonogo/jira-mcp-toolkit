@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interactive setup for hardened-jira-mcp on macOS (Docker MCP Toolkit).
+# Interactive setup for jira-mcp-toolkit on macOS (Docker MCP Toolkit).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -40,7 +40,7 @@ MARK_ERR="✗"
 banner() {
   echo
   echo "${C_BOLD}${C_CYAN}┌──────────────────────────────────────────────┐${C_RESET}"
-  echo "${C_BOLD}${C_CYAN}│  hardened-jira-mcp setup  (macOS)            │${C_RESET}"
+  echo "${C_BOLD}${C_CYAN}│  jira-mcp-toolkit setup  (macOS)             │${C_RESET}"
   echo "${C_BOLD}${C_CYAN}└──────────────────────────────────────────────┘${C_RESET}"
   echo "${C_DIM}Repo: $ROOT${C_RESET}"
   echo

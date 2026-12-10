@@ -10,7 +10,7 @@ function Pass([string]$Msg) { Write-Host "PASS  $Msg" }
 function Fail([string]$Msg) { Write-Host "FAIL  $Msg"; $script:Fail = 1 }
 function Info([string]$Msg) { Write-Host "INFO  $Msg" }
 
-Write-Host "=== hardened-jira-mcp smoke verify ==="
+Write-Host "=== jira-mcp-toolkit smoke verify ==="
 Write-Host ""
 
 function Get-Python {

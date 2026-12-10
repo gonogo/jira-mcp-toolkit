@@ -68,7 +68,7 @@ curl -s https://yourcompany.atlassian.net/_edge/tenant_info
 
 1. Open [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens).
 2. Choose **Create API token with scopes**, not the plain "Create API token" option without scopes.
-3. Give it a name you'll recognise, for example `hardened-jira-mcp-readonly`.
+3. Give it a name you'll recognise, for example `jira-mcp-toolkit-readonly`.
 4. Set a **short expiry** if your organisation allows it: days or months, not years. A token that expires soon does less harm if it leaks.
 5. Select the app **Jira**.
 6. Add the **classic** scopes listed below. Classic scopes are Atlassian's broader, older-style permissions, such as `read:jira-work`. Use them rather than a long list of fine-grained "granular" scopes, because one classic scope covers all the REST API calls these tools make.
@@ -119,7 +119,7 @@ You **don't** need to change any other project repositories. This is a standalon
 Open a terminal, go to the **repo root** (the top-level folder you cloned this repo into), and run the setup script:
 
 ```bash
-cd ~/path/to/hardened-jira-mcp
+cd ~/path/to/jira-mcp-toolkit
 ./scripts/macos/setup.sh
 ```
 
@@ -151,7 +151,7 @@ Then **fully quit and reopen** each AI app you configured. Closing the window is
 Open **PowerShell** (Windows' built-in command shell), go to the repo root, and run:
 
 ```powershell
-cd C:\path\to\hardened-jira-mcp
+cd C:\path\to\jira-mcp-toolkit
 .\scripts\windows\setup.ps1
 ```
 

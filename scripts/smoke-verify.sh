@@ -12,7 +12,7 @@ pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; FAIL=1; }
 info() { echo "INFO  $*"; }
 
-echo "=== hardened-jira-mcp smoke verify ==="
+echo "=== jira-mcp-toolkit smoke verify ==="
 echo
 
 # 1) No plaintext token patterns in managed configs

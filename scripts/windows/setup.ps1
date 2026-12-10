@@ -1,4 +1,4 @@
-# Interactive setup for hardened-jira-mcp on Windows (Docker MCP Toolkit).
+# Interactive setup for jira-mcp-toolkit on Windows (Docker MCP Toolkit).
 $ErrorActionPreference = "Stop"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -30,7 +30,7 @@ function Write-Color([string]$Text, [ConsoleColor]$Color = [ConsoleColor]::Gray,
 function Show-Banner {
     Write-Host ""
     Write-Color "┌──────────────────────────────────────────────┐" Cyan
-    Write-Color "│  hardened-jira-mcp setup  (Windows)          │" Cyan
+    Write-Color "│  jira-mcp-toolkit setup  (Windows)           │" Cyan
     Write-Color "└──────────────────────────────────────────────┘" Cyan
     Write-Color "Repo: $Root" DarkGray
     Write-Host ""
@@ -541,7 +541,7 @@ if ($installWrite) {
     }
 }
 
-$tmpEntriesBase = Join-Path $env:TEMP ("hardened-jira-mcp-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
+$tmpEntriesBase = Join-Path $env:TEMP ("jira-mcp-toolkit-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
 ConvertTo-Json -InputObject $entries -Depth 8 | Set-Content -Path $tmpEntriesBase -Encoding UTF8
 
 function Sync-SiblingEntry([string]$ConfigPath, [string]$ServersKey, [string]$EntriesPath) {
@@ -590,7 +590,7 @@ if synced:
 }
 
 function Invoke-Merge([string]$Label, [string]$ConfigPath, [string]$ServersKey, [switch]$VscodeStdio) {
-    $entriesForMerge = Join-Path $env:TEMP ("hardened-jira-mcp-entries-merge-{0}.json" -f [guid]::NewGuid().ToString("N"))
+    $entriesForMerge = Join-Path $env:TEMP ("jira-mcp-toolkit-entries-merge-{0}.json" -f [guid]::NewGuid().ToString("N"))
     Copy-Item -Force $tmpEntriesBase $entriesForMerge
     try {
         $synced = Sync-SiblingEntry -ConfigPath $ConfigPath -ServersKey $ServersKey -EntriesPath $entriesForMerge

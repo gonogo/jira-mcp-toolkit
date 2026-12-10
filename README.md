@@ -1,4 +1,4 @@
-# hardened-jira-mcp
+# jira-mcp-toolkit
 
 A private toolkit that lets your AI coding assistants (often called "agents") read and, if you allow it, update Jira safely from your own machine.
 

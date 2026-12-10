@@ -1,4 +1,4 @@
-# Docker MCP Toolkit server entry for hardened-jira-mcp.
+# Docker MCP Toolkit server entry for jira-mcp-toolkit.
 # Install copy: ~/.docker/mcp/catalogs/jira-mcp-atlassian.yaml
 # Add to a profile: docker mcp profile server add <id> --server file://jira-mcp-atlassian.yaml
 #
