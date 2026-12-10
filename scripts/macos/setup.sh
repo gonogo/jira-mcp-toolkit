@@ -132,7 +132,6 @@ trap 'rm -f "$TMP_ENTRIES"' EXIT
 build_entries "$TMP_ENTRIES"
 
 MERGE="$ROOT/scripts/merge-mcp.py"
-chmod +x "$ROOT/scripts/macos/run-jira-mcp.sh" "$ROOT/scripts/macos/store-token.sh" "$MERGE"
 
 if (( INSTALL_CURSOR )); then
   echo "--- Cursor (~/.cursor/mcp.json) ---"

@@ -29,7 +29,6 @@ You do **not** need to change any other project repos. This is a standalone pers
 
 ```bash
 cd ~/Projects/hardened-jira-mcp
-chmod +x scripts/macos/*.sh scripts/merge-mcp.py
 ./scripts/macos/setup.sh
 ```
 
