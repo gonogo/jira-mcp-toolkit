@@ -12,23 +12,26 @@ This repo sets up a **local** Jira MCP server for Cursor, Claude Code, and/or VS
 | Docker | Runs `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` read-only, no extra capabilities |
 | Kontext (recommended) | Optional policy layer: observe first, then enforce |
 
-EPR defaults baked into templates and setup:
+Setup prompts for site URL and project filter. Templates default to:
 
 - Site: `https://eaflood.atlassian.net`
 - Projects filter: `SUB`
+
+Override those at install time if your site differs.
 
 ## Before you start
 
 1. Install **Docker Desktop** and make sure it is running.
 2. Create an Atlassian **API token** for your email (scoped, short-lived if your org allows). Prefer scopes without delete/admin rights.
-3. Have your Jira **site URL** (for EPR that is the eaflood site above) and **email**.
+3. Have your Jira **site URL** and **email**.
 
 You do **not** need to change any other project repos. This is a standalone personal tool.
 
 ## Install (macOS)
 
+From the **repo root** (wherever you cloned this repo):
+
 ```bash
-cd ~/Projects/hardened-jira-mcp
 ./scripts/macos/setup.sh
 ```
 
@@ -46,10 +49,9 @@ Restart the agents you configured so they reload MCP.
 
 ## Install (Windows)
 
-In PowerShell:
+In PowerShell, from the **repo root** (wherever you cloned this repo):
 
 ```powershell
-cd $HOME\Projects\hardened-jira-mcp
 .\scripts\windows\setup.ps1
 ```
 
@@ -111,7 +113,7 @@ Windows: download the signed release from the Kontext CLI project, put `kontext.
 | Symptom | What to check |
 |---|---|
 | Agent has no Jira tools | Restart the agent; confirm the right profile was merged into the right config file |
-| “no Keychain item” / credential missing | Re-run `store-token` script or full setup |
+| “no Keychain item” / credential missing | From repo root: `./scripts/macos/store-token.sh` or `.\scripts\windows\store-token.ps1`, or re-run setup |
 | Docker errors | Docker Desktop running? Image pulled? `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` |
 | Want to undo a merge | Restore the `.bak.<timestamp>` file next to the config |
 | Kontext doctor fails | Re-run `kontext setup`; on macOS after upgrades try `kontext doctor --fix` |
@@ -126,7 +128,7 @@ Windows: download the signed release from the Kontext CLI project, put `kontext.
 
 ## Out of scope (by design)
 
-- Changing Defra packaging / waste-submit repos  
+- Editing other application repos  
 - Hosted Atlassian Rovo / OAuth allowlisting  
 - Custom Kontext policy YAML beyond Observe → Enforce guidance  
 - Non-site URL / custom auth schemes (v1 is site URL + email + API token)

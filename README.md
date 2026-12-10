@@ -10,6 +10,8 @@ This repo stands alone. It does not change any other project.
 
 ## Quick start
 
+Run these from the **repo root** (wherever you cloned this repo — not a fixed path).
+
 **macOS**
 
 ```bash
@@ -26,7 +28,9 @@ The setup script downloads the pinned Jira MCP Docker image, saves your token in
 
 Pinned image: `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`
 
-## Defaults (EPR / eaflood)
+## Defaults
+
+Setup prompts for these; values below are the template defaults if you press Enter.
 
 | Setting | Default |
 |---|---|
