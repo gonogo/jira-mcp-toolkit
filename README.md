@@ -2,7 +2,9 @@
 
 A private toolkit that lets your coding agents talk to Jira safely on your own machine.
 
-Your API token stays in the Mac Keychain or Windows Credential Manager — not in config files. Jira access runs in a locked-down Docker container with a fixed image version. By default the agent can only search and read tickets. Write access is optional. You can wire this up for Cursor, Claude Code, and/or VS Code, and optionally add Kontext for extra guardrails.
+Your API token stays in the Mac Keychain or Windows Credential Manager — not in config files. Jira access runs in a locked-down Docker container with a fixed image version. By default the agent can only search and read tickets. Write access is optional. You can wire this up for Cursor, Claude Code, and/or VS Code, and optionally add [Kontext](https://kontext.security) for extra guardrails.
+
+[Kontext](https://kontext.security) is a security layer for AI coding agents. It watches what tools an agent tries to use (including MCP calls), records decisions, and can block risky actions once you turn on enforce mode. This repo recommends it; setup still works if you skip it. Docs: [quickstart](https://docs.kontext.security/getting-started/quickstart).
 
 This repo stands alone. It does not change any other project.
 
@@ -52,4 +54,4 @@ See **[docs/guide.md](docs/guide.md)** for choosing agents, starting readonly, t
 1. **No tokens in config files** — the token is read from the OS key store only when the MCP starts  
 2. **Only allowed tools** — readonly by default; writes are a separate server you opt into  
 3. **Locked-down container** — read-only filesystem, no extra privileges, pinned image digest  
-4. **Kontext is recommended** — watch first, then enforce; you can skip it and still install
+4. **[Kontext](https://kontext.security) is recommended** — watch first, then enforce; you can skip it and still install

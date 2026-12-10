@@ -80,6 +80,8 @@ Re-run setup to add or switch profiles.
 
 ## Kontext: Observe, then Enforce
 
+[Kontext](https://kontext.security) is a security product for AI coding agents. It hooks into agents such as Cursor and Claude Code, reviews tool calls (including MCP) before they run, and can allow or block them based on your workspace policies. Start in Observe mode to see what would be blocked; switch to Enforce when you are ready. Docs: [quickstart](https://docs.kontext.security/getting-started/quickstart).
+
 Kontext is **recommended**, not a hard gate. Setup works without it.
 
 1. Install and run `kontext setup`, then `kontext doctor`  
