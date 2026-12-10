@@ -1,8 +1,10 @@
 # hardened-jira-mcp
 
-Personal, private setup for a **hardened local Jira MCP**: OS key storage, pinned `mcp-atlassian` in locked-down Docker, readonly-by-default tools, multi-agent install (Cursor / Claude Code / VS Code), and optional Kontext.
+A private toolkit that lets your coding agents talk to Jira safely on your own machine.
 
-This repo is **standalone**. It does not modify other project repositories.
+Your API token stays in the Mac Keychain or Windows Credential Manager — not in config files. Jira access runs in a locked-down Docker container with a fixed image version. By default the agent can only search and read tickets. Write access is optional. You can wire this up for Cursor, Claude Code, and/or VS Code, and optionally add Kontext for extra guardrails.
+
+This repo stands alone. It does not change any other project.
 
 ## Quick start
 
@@ -18,7 +20,9 @@ This repo is **standalone**. It does not modify other project repositories.
 .\scripts\windows\setup.ps1
 ```
 
-Setup will pull `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`, store `jira-mcp-token` in Keychain / Credential Manager, ask which agent(s) and which tool profile to install, merge into each client config with a timestamped backup, and offer Kontext.
+The setup script downloads the pinned Jira MCP Docker image, saves your token in the OS key store as `jira-mcp-token`, asks which agent(s) and which tool profile you want, updates each agent’s config (with a timestamped backup), and offers to install Kontext.
+
+Pinned image: `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`
 
 ## Defaults (EPR / eaflood)
 
@@ -35,17 +39,17 @@ Setup will pull `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac5
 templates/macos|windows/   Example server entries (no tokens)
 scripts/macos/             setup, store-token, run-jira-mcp
 scripts/windows/           PowerShell equivalents
-scripts/merge-mcp.py       Key-scoped mcp.json / .claude.json merge
+scripts/merge-mcp.py       Safely merges into mcp.json / .claude.json
 docs/guide.md              Plain-English guide
 ```
 
 ## Docs
 
-Read **[docs/guide.md](docs/guide.md)** for agent choice, readonly-first workflow, writes opt-in, Kontext Observe → Enforce, and troubleshooting.
+See **[docs/guide.md](docs/guide.md)** for choosing agents, starting readonly, turning on writes later, using Kontext (observe then enforce), and fixing common problems.
 
 ## Safety model (short)
 
-1. **No plaintext tokens** in MCP config — runtime resolve from the OS key store  
-2. **Tool allowlist** via `ENABLED_TOOLS` — readonly default; writes are a separate server  
-3. **Hardened container** — `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, pinned image tag  
-4. **Kontext recommended** — observe first, enforce when ready (not required to install)
+1. **No tokens in config files** — the token is read from the OS key store only when the MCP starts  
+2. **Only allowed tools** — readonly by default; writes are a separate server you opt into  
+3. **Locked-down container** — read-only filesystem, no extra privileges, pinned image digest  
+4. **Kontext is recommended** — watch first, then enforce; you can skip it and still install
