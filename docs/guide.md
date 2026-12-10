@@ -65,7 +65,7 @@ cd ~/path/to/hardened-jira-mcp
 ./scripts/macos/setup.sh
 ```
 
-The script explains each prompt as it goes. Where a value appears in **[brackets]**, press **Enter** to keep that default; type a new value only if you need to override it. Email has no default and must be typed.
+Setup is an interactive terminal wizard with numbered steps. Where a value appears in **[brackets]**, press **Enter** to keep that default; type a new value only if you need to override it. Email has no default and must be typed. Profile uses a numbered menu; agents use a checklist you toggle by number (Enter confirms).
 
 The script will:
 
@@ -73,9 +73,11 @@ The script will:
 2. **Ask for your site URL, email and project filter.** Site URL and project filter have defaults; email does not.
 3. **Save your token in Keychain** as `jira-mcp-token`, or keep the one that's already there. You type the token at a hidden prompt.
 4. **Ask which profile to install:** **readonly**, **writes**, or **both**. Enter keeps readonly.
-5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination. Enter keeps cursor only.
+5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination via the checklist. Enter keeps cursor only.
 6. **Make a backup of each selected config file, then merge in only the Jira entries.** "Merge" means it adds or updates just the Jira server entries in the file and leaves everything else as it was.
 7. **Offer to install Kontext.** This is recommended but not required. Enter accepts the recommended Yes.
+
+When finished it prints a short summary of what was configured.
 
 When it's done, **fully quit and reopen** each AI app you configured. They only read their MCP settings when they start.
 
@@ -90,7 +92,7 @@ cd C:\path\to\hardened-jira-mcp
 .\scripts\windows\setup.ps1
 ```
 
-The steps are the same as on macOS. The token goes into **Windows Credential Manager** under the name `jira-mcp-token`, and Docker Desktop runs the container.
+The steps and wizard UX are the same as on macOS. The token goes into **Windows Credential Manager** under the name `jira-mcp-token`, and Docker Desktop runs the container.
 
 **Python 3** must be installed. The script uses it only to edit the JSON config files safely. JSON is the text format these config files use, and editing it with a proper parser avoids breaking the file with a misplaced comma or bracket. If you get a script-execution error, your PowerShell **execution policy** (a Windows setting that controls whether scripts may run) may be blocking it. Check your organisation's guidance before changing it.
 

@@ -7,113 +7,279 @@ $DefaultUrl = "https://eaflood.atlassian.net"
 $DefaultFilter = "SUB"
 $ReadonlyTools = "jira_search,jira_get_issue"
 $WriteTools = "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+$TotalSteps = 7
 
-Write-Host "=== hardened-jira-mcp setup (Windows) ==="
-Write-Host "Repo: $Root"
-Write-Host ""
+# --- TUI helpers (zero deps) ---
+$UseColor = $true
+if ($env:NO_COLOR) { $UseColor = $false }
+if (-not [Environment]::UserInteractive) { $UseColor = $false }
 
+function Write-Color([string]$Text, [ConsoleColor]$Color = [ConsoleColor]::Gray, [switch]$NoNewline) {
+    if ($UseColor) {
+        if ($NoNewline) {
+            Write-Host $Text -ForegroundColor $Color -NoNewline
+        } else {
+            Write-Host $Text -ForegroundColor $Color
+        }
+    } else {
+        if ($NoNewline) {
+            Write-Host $Text -NoNewline
+        } else {
+            Write-Host $Text
+        }
+    }
+}
+
+function Show-Banner {
+    Write-Host ""
+    Write-Color "┌──────────────────────────────────────────────┐" Cyan
+    Write-Color "│  hardened-jira-mcp setup  (Windows)          │" Cyan
+    Write-Color "└──────────────────────────────────────────────┘" Cyan
+    Write-Color "Repo: $Root" DarkGray
+    Write-Host ""
+    Write-Color "Press Enter to keep values shown in [brackets]." DarkGray
+    Write-Host ""
+}
+
+function Show-Step([int]$N, [string]$Title) {
+    Write-Host ""
+    Write-Color "[$N/$TotalSteps] $Title" Blue
+    Write-Color ("-" * 44) DarkGray
+}
+
+function Write-Ok([string]$Message) {
+    Write-Color "✓ " Green -NoNewline
+    Write-Host $Message
+}
+
+function Write-Info([string]$Message) {
+    Write-Color "→ " Cyan -NoNewline
+    Write-Host $Message
+}
+
+function Write-Warn([string]$Message) {
+    Write-Color "! " Yellow -NoNewline
+    Write-Host $Message
+}
+
+function Write-Err([string]$Message) {
+    Write-Color "✗ " Red -NoNewline
+    Write-Host $Message
+}
+
+function Read-Ask([string]$Prompt, [string]$Default = "") {
+    $hint = if ($Default) { " [$Default]" } else { "" }
+    $reply = Read-Host "${Prompt}${hint}"
+    if ([string]::IsNullOrWhiteSpace($reply) -and $Default) {
+        return $Default
+    }
+    return $reply
+}
+
+function Read-Confirm([string]$Prompt, [string]$Default = "N") {
+    $hint = if ($Default -match '^[Yy]$') { "[Y/n]" } else { "[y/N]" }
+    $reply = Read-Host "$Prompt $hint"
+    if ([string]::IsNullOrWhiteSpace($reply)) { $reply = $Default }
+    return ($reply -match '^[Yy]$')
+}
+
+function Read-MenuOne([string]$Prompt, [int]$Default, [string[]]$Labels) {
+    while ($true) {
+        Write-Host $Prompt
+        for ($i = 0; $i -lt $Labels.Count; $i++) {
+            Write-Host ("  {0}) {1}" -f ($i + 1), $Labels[$i])
+        }
+        $choice = Read-Ask "Choice" "$Default"
+        $n = 0
+        if ([int]::TryParse($choice, [ref]$n) -and $n -ge 1 -and $n -le $Labels.Count) {
+            return $n
+        }
+        Write-Warn "Pick a number between 1 and $($Labels.Count)."
+    }
+}
+
+function Read-MenuMulti([string]$Prompt, [int[]]$Defaults, [string[]]$Labels) {
+    $selected = @($false) * $Labels.Count
+    foreach ($d in $Defaults) {
+        if ($d -ge 1 -and $d -le $Labels.Count) {
+            $selected[$d - 1] = $true
+        }
+    }
+
+    Write-Host $Prompt
+    Write-Color "Toggle with numbers (e.g. 2 or 1,3). Enter when done." DarkGray
+
+    while ($true) {
+        for ($i = 0; $i -lt $Labels.Count; $i++) {
+            if ($selected[$i]) {
+                Write-Color "  [x] " Green -NoNewline
+                Write-Host ("{0}) {1}" -f ($i + 1), $Labels[$i])
+            } else {
+                Write-Host ("  [ ] {0}) {1}" -f ($i + 1), $Labels[$i])
+            }
+        }
+        $raw = Read-Host "Toggle / Enter to confirm"
+        if ([string]::IsNullOrWhiteSpace($raw)) {
+            $picked = @()
+            for ($i = 0; $i -lt $Labels.Count; $i++) {
+                if ($selected[$i]) { $picked += ($i + 1) }
+            }
+            if ($picked.Count -eq 0) {
+                Write-Warn "Select at least one option."
+                continue
+            }
+            return ,$picked
+        }
+
+        $any = $false
+        foreach ($tok in ($raw -replace '\s', '' -split ',')) {
+            $n = 0
+            if ([int]::TryParse($tok, [ref]$n) -and $n -ge 1 -and $n -le $Labels.Count) {
+                $selected[$n - 1] = -not $selected[$n - 1]
+                $any = $true
+            } else {
+                Write-Warn "Ignoring invalid choice: $tok"
+            }
+        }
+        if (-not $any) {
+            Write-Warn "Enter numbers 1–$($Labels.Count) to toggle, or press Enter to confirm."
+        }
+        Write-Host ""
+    }
+}
+
+function Show-Summary(
+    [string]$Url,
+    [string]$Email,
+    [string]$Filter,
+    [string]$Profiles,
+    [string]$Agents,
+    [string]$Kontext
+) {
+    Write-Host ""
+    Write-Color "┌──────────────────────────────────────────────┐" Green
+    Write-Color "│  Setup complete                              │" Green
+    Write-Color "└──────────────────────────────────────────────┘" Green
+    Write-Color "  Jira URL     " DarkGray -NoNewline; Write-Host $Url
+    Write-Color "  Email        " DarkGray -NoNewline; Write-Host $Email
+    Write-Color "  Projects     " DarkGray -NoNewline; Write-Host $Filter
+    Write-Color "  Profile(s)   " DarkGray -NoNewline; Write-Host $Profiles
+    Write-Color "  Agents       " DarkGray -NoNewline; Write-Host $Agents
+    Write-Color "  Kontext      " DarkGray -NoNewline; Write-Host $Kontext
+    Write-Host ""
+    Write-Info "Restart selected agents so they reload MCP config."
+    Write-Info "Verify: no token in mcp.json; agent lists only enabled Jira tools."
+    Write-Info ("Guide: {0}" -f (Join-Path $Root "docs\guide.md"))
+    Write-Host ""
+}
+
+# --- Banner ---
+Show-Banner
+
+# --- 1. Docker ---
+Show-Step 1 "Docker"
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    throw "Docker is required. Install Docker Desktop, then re-run this script."
+    Write-Err "Docker is required. Install Docker Desktop, then re-run this script."
+    throw "Docker is required."
 }
 try {
     docker info | Out-Null
 } catch {
-    throw "Docker is installed but not running. Start Docker Desktop, then re-run."
+    Write-Err "Docker is installed but not running. Start Docker Desktop, then re-run."
+    throw "Docker is not running."
 }
-
-Write-Host "Pulling pinned image: $Image"
+Write-Ok "Docker is available"
+Write-Info "Pulling pinned image…"
+Write-Color $Image DarkGray
 docker pull $Image
-Write-Host ""
+Write-Ok "Image ready"
 
-Write-Host "Press Enter to keep a value shown in [brackets]."
-Write-Host ""
+# --- 2. Identity ---
+Show-Step 2 "Jira identity"
 Write-Host "Jira site URL — the address in your browser when using Jira"
 Write-Host "(e.g. https://yourcompany.atlassian.net)."
-Write-Host "Press Enter to use the default below."
-$JiraUrl = Read-Host "Jira site URL [$DefaultUrl]"
-if ([string]::IsNullOrWhiteSpace($JiraUrl)) { $JiraUrl = $DefaultUrl }
-
+$JiraUrl = Read-Ask "Jira site URL" $DefaultUrl
 Write-Host ""
 Write-Host "Jira email — the Atlassian account that owns the API token."
 Write-Host "Required; there is no default."
-$JiraUsername = Read-Host "Jira email (API token owner)"
-if ([string]::IsNullOrWhiteSpace($JiraUsername)) {
-    throw "Email is required."
+while ($true) {
+    $JiraUsername = Read-Ask "Jira email (API token owner)"
+    if (-not [string]::IsNullOrWhiteSpace($JiraUsername)) { break }
+    Write-Warn "Email is required."
 }
-
 Write-Host ""
 Write-Host "Projects filter — comma-separated Jira project keys the assistant may"
-Write-Host "access (the ticket prefix, e.g. SUB in SUB-123). Press Enter to use the default."
-$JiraProjectsFilter = Read-Host "Jira projects filter [$DefaultFilter]"
-if ([string]::IsNullOrWhiteSpace($JiraProjectsFilter)) { $JiraProjectsFilter = $DefaultFilter }
-Write-Host ""
+Write-Host "access (the ticket prefix, e.g. SUB in SUB-123)."
+$JiraProjectsFilter = Read-Ask "Jira projects filter" $DefaultFilter
+Write-Ok "Identity set"
 
+# --- 3. Token ---
+Show-Step 3 "API token (Credential Manager)"
 if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
-    Write-Host "Installing CredentialManager module for CurrentUser..."
+    Write-Info "Installing CredentialManager module for CurrentUser..."
     Install-Module -Name CredentialManager -Scope CurrentUser -Force
 }
 Import-Module CredentialManager
 
 $existing = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
 if ($existing) {
-    Write-Host "A Jira API token is already stored in Credential Manager as jira-mcp-token."
-    Write-Host "Press Enter to keep it (default: No = keep). Type y to replace it."
-    $replace = Read-Host "Credential Manager already has jira-mcp-token. Replace it? [y/N]"
-    if ($replace -match '^[Yy]$') {
+    Write-Info "A Jira API token is already stored in Credential Manager as jira-mcp-token."
+    if (Read-Confirm "Replace the existing credential?" "N") {
         & (Join-Path $Root "scripts\windows\store-token.ps1")
+        Write-Ok "Token updated in Credential Manager"
     } else {
-        Write-Host "Keeping existing credential."
+        Write-Ok "Keeping existing credential"
     }
 } else {
-    Write-Host "Next you'll paste your Jira API token. It is stored only in Credential"
-    Write-Host "Manager (not in config files). Enter it as the password when prompted."
+    Write-Info "Next you'll paste your Jira API token. It is stored only in Credential"
+    Write-Info "Manager (not in config files). Enter it as the password when prompted."
     & (Join-Path $Root "scripts\windows\store-token.ps1")
+    Write-Ok "Token stored in Credential Manager"
 }
-Write-Host ""
 
-Write-Host "Tool profile — which Jira actions the assistant may use."
-Write-Host "Press Enter for 1 (readonly; recommended to start)."
-Write-Host "  1) jira-readonly (default) — search + get issue only"
-Write-Host "  2) jira — adds create/update/comment/transition"
-Write-Host "  3) both"
-$profileChoice = Read-Host "Choice [1]"
-if ([string]::IsNullOrWhiteSpace($profileChoice)) { $profileChoice = "1" }
+# --- 4. Profile ---
+Show-Step 4 "Tool profile"
+$profileChoice = Read-MenuOne `
+    "Which Jira actions may the assistant use? (Enter keeps readonly)" `
+    1 `
+    @(
+        "jira-readonly — search + get issue only (recommended)",
+        "jira — adds create / update / comment / transition",
+        "both"
+    )
 $installReadonly = $false
 $installWrite = $false
 switch ($profileChoice) {
-    "1" { $installReadonly = $true }
-    "2" { $installWrite = $true }
-    "3" { $installReadonly = $true; $installWrite = $true }
-    default { throw "Invalid choice." }
+    1 { $installReadonly = $true }
+    2 { $installWrite = $true }
+    3 { $installReadonly = $true; $installWrite = $true }
 }
-Write-Host ""
+$profileSummary = @()
+if ($installReadonly) { $profileSummary += "jira-readonly" }
+if ($installWrite) { $profileSummary += "jira" }
+Write-Ok ("Profile: {0}" -f ($profileSummary -join " "))
 
-Write-Host "Agents — which AI apps should get this MCP config."
-Write-Host "Enter a comma-separated list, or press Enter for cursor only."
-Write-Host "  cursor, claude, vscode"
-$agentsRaw = Read-Host "Agents [cursor]"
-if ([string]::IsNullOrWhiteSpace($agentsRaw)) { $agentsRaw = "cursor" }
-$agentsRaw = $agentsRaw.ToLowerInvariant()
+# --- 5. Agents ---
+Show-Step 5 "Agents"
+$agentIndexes = Read-MenuMulti `
+    "Which AI apps should get this MCP config? (default: cursor)" `
+    @(1) `
+    @("cursor", "claude (Claude Code)", "vscode")
 $installCursor = $false
 $installClaude = $false
 $installVscode = $false
-foreach ($part in ($agentsRaw -split ",")) {
-    $a = $part.Trim()
-    switch ($a) {
-        "cursor" { $installCursor = $true }
-        "claude" { $installClaude = $true }
-        "claude-code" { $installClaude = $true }
-        "claude_code" { $installClaude = $true }
-        "vscode" { $installVscode = $true }
-        "vs-code" { $installVscode = $true }
-        "code" { $installVscode = $true }
-        default { throw "Unknown agent: $a" }
+$agentSummary = @()
+foreach ($idx in $agentIndexes) {
+    switch ($idx) {
+        1 { $installCursor = $true; $agentSummary += "cursor" }
+        2 { $installClaude = $true; $agentSummary += "claude" }
+        3 { $installVscode = $true; $agentSummary += "vscode" }
     }
 }
-if (-not ($installCursor -or $installClaude -or $installVscode)) {
-    throw "Select at least one agent."
-}
-Write-Host ""
+Write-Ok ("Agents: {0}" -f ($agentSummary -join " "))
+
+# --- 6. Merge configs ---
+Show-Step 6 "Write agent configs"
 
 function New-ServerEntry([string]$Tools) {
     $scriptPath = Join-Path $Root "scripts\windows\run-jira-mcp.ps1"
@@ -169,54 +335,60 @@ function Invoke-Merge([string]$ConfigPath, [string]$ServersKey, [switch]$VscodeS
 try {
     if ($installCursor) {
         $cursorMcp = Join-Path $env:USERPROFILE ".cursor\mcp.json"
-        Write-Host "--- Cursor ($cursorMcp) ---"
+        Write-Info "Cursor ($cursorMcp)"
         New-Item -ItemType Directory -Force -Path (Split-Path $cursorMcp) | Out-Null
         Invoke-Merge -ConfigPath $cursorMcp -ServersKey "mcpServers"
+        Write-Ok "Cursor config updated"
     }
 
     if ($installClaude) {
         $claudeJson = Join-Path $env:USERPROFILE ".claude.json"
-        Write-Host "--- Claude Code ($claudeJson user mcpServers) ---"
+        Write-Info "Claude Code ($claudeJson)"
         Invoke-Merge -ConfigPath $claudeJson -ServersKey "mcpServers"
+        Write-Ok "Claude Code config updated"
     }
 
     if ($installVscode) {
         $vscodeMcp = Join-Path $env:APPDATA "Code\User\mcp.json"
-        Write-Host "--- VS Code ($vscodeMcp) ---"
+        Write-Info "VS Code ($vscodeMcp)"
         New-Item -ItemType Directory -Force -Path (Split-Path $vscodeMcp) | Out-Null
         Invoke-Merge -ConfigPath $vscodeMcp -ServersKey "servers" -VscodeStdio
+        Write-Ok "VS Code config updated"
     }
 }
 finally {
     Remove-Item -Force $tmpEntries -ErrorAction SilentlyContinue
 }
 
-Write-Host ""
-Write-Host "Kontext (optional, recommended) — extra guardrails around agent tool use."
-Write-Host "Press Enter to install/configure it (default: Yes). Type n to skip."
-$kontext = Read-Host "Install/configure Kontext CLI? (recommended) [Y/n]"
-if ([string]::IsNullOrWhiteSpace($kontext)) { $kontext = "Y" }
-if ($kontext -match '^[Yy]$') {
-    Write-Host "Download the signed Windows release from https://github.com/kontext-security/kontext-cli"
-    Write-Host "Extract kontext.exe to e.g. %LOCALAPPDATA%\Kontext and add it to PATH."
-    Write-Host "Then run: kontext setup"
-    Write-Host "Then run: kontext doctor"
-    Write-Host "Start in Observe mode; switch to Enforce after a few days of baseline."
+# --- 7. Kontext ---
+Show-Step 7 "Kontext (optional, recommended)"
+Write-Host "Extra guardrails around agent tool use."
+$kontextSummary = "skipped"
+if (Read-Confirm "Install/configure Kontext CLI?" "Y") {
+    $kontextSummary = "offered"
+    Write-Info "Download the signed Windows release from https://github.com/kontext-security/kontext-cli"
+    Write-Info "Extract kontext.exe to e.g. %LOCALAPPDATA%\Kontext and add it to PATH."
+    Write-Info "Then run: kontext setup"
+    Write-Info "Then run: kontext doctor"
+    Write-Info "Start in Observe mode; switch to Enforce after a few days of baseline."
     if (Get-Command kontext -ErrorAction SilentlyContinue) {
-        Write-Host "Press Enter to skip running setup now (default: No). Type y to run it."
-        $runSetup = Read-Host "kontext found on PATH. Run 'kontext setup' now? [y/N]"
-        if ($runSetup -match '^[Yy]$') {
+        Write-Ok "kontext is on PATH"
+        if (Read-Confirm "Run 'kontext setup' now?" "N") {
             & kontext setup
         }
         & kontext doctor
+        $kontextSummary = "configured"
+    } else {
+        $kontextSummary = "manual (download)"
     }
 } else {
-    Write-Host "Skipping Kontext. You can add it later — see docs/guide.md."
+    Write-Info "Skipping Kontext. You can add it later — see docs/guide.md."
 }
 
-Write-Host ""
-Write-Host "=== Setup complete ==="
-Write-Host "Restart selected agents so they reload MCP config."
-Write-Host "Default profile is readonly. Writes use the 'jira' server when installed."
-Write-Host "Verify: no token in mcp.json; agent lists only enabled Jira tools."
-Write-Host "Guide: $(Join-Path $Root 'docs\guide.md')"
+Show-Summary `
+    -Url $JiraUrl `
+    -Email $JiraUsername `
+    -Filter $JiraProjectsFilter `
+    -Profiles ($profileSummary -join " ") `
+    -Agents ($agentSummary -join " ") `
+    -Kontext $kontextSummary

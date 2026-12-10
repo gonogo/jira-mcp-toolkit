@@ -26,7 +26,7 @@ Run these from the **repo root** (wherever you cloned this repo — not a fixed 
 .\scripts\windows\setup.ps1
 ```
 
-The setup script downloads the pinned Jira MCP Docker image, saves your token in the OS key store as `jira-mcp-token`, asks which agent(s) and which tool profile you want, updates each agent’s config (with a timestamped backup), and offers to install Kontext.
+The setup script is an interactive terminal wizard: Enter keeps defaults; menus pick the tool profile and agents. It downloads the pinned Jira MCP Docker image, saves your token in the OS key store as `jira-mcp-token`, updates each agent’s config (with a timestamped backup), and offers to install Kontext.
 
 Pinned image: `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` — see [Why this pinned Docker image](docs/guide.md#why-this-pinned-docker-image) for why that version/digest and how to bump it safely.
 

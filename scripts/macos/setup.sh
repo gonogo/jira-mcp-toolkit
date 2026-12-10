@@ -8,106 +8,292 @@ DEFAULT_URL="https://eaflood.atlassian.net"
 DEFAULT_FILTER="SUB"
 READONLY_TOOLS="jira_search,jira_get_issue"
 WRITE_TOOLS="jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+TOTAL_STEPS=7
 
-echo "=== hardened-jira-mcp setup (macOS) ==="
-echo "Repo: $ROOT"
-echo
+# --- TUI helpers (zero deps) ---
+USE_COLOR=0
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  USE_COLOR=1
+fi
 
-# --- Docker ---
+if (( USE_COLOR )); then
+  C_RESET=$'\033[0m'
+  C_BOLD=$'\033[1m'
+  C_DIM=$'\033[2m'
+  C_CYAN=$'\033[36m'
+  C_GREEN=$'\033[32m'
+  C_YELLOW=$'\033[33m'
+  C_RED=$'\033[31m'
+  C_BLUE=$'\033[34m'
+else
+  C_RESET= C_BOLD= C_DIM= C_CYAN= C_GREEN= C_YELLOW= C_RED= C_BLUE=
+fi
+
+MARK_OK="✓"
+MARK_INFO="→"
+MARK_WARN="!"
+MARK_ERR="✗"
+
+banner() {
+  echo
+  echo "${C_BOLD}${C_CYAN}┌──────────────────────────────────────────────┐${C_RESET}"
+  echo "${C_BOLD}${C_CYAN}│  hardened-jira-mcp setup  (macOS)            │${C_RESET}"
+  echo "${C_BOLD}${C_CYAN}└──────────────────────────────────────────────┘${C_RESET}"
+  echo "${C_DIM}Repo: $ROOT${C_RESET}"
+  echo
+  echo "${C_DIM}Press Enter to keep values shown in [brackets].${C_RESET}"
+  echo
+}
+
+step() {
+  local n="$1" title="$2"
+  echo
+  echo "${C_BOLD}${C_BLUE}[$n/$TOTAL_STEPS] $title${C_RESET}"
+  echo "${C_DIM}$(printf '%.0s-' {1..44})${C_RESET}"
+}
+
+ok()   { echo "${C_GREEN}${MARK_OK}${C_RESET} $*"; }
+info() { echo "${C_CYAN}${MARK_INFO}${C_RESET} $*"; }
+warn() { echo "${C_YELLOW}${MARK_WARN}${C_RESET} $*" >&2; }
+err()  { echo "${C_RED}${MARK_ERR}${C_RESET} $*" >&2; }
+
+ask() {
+  # ask "Prompt" [default] -> sets REPLY
+  local prompt="$1" default="${2-}"
+  local hint=""
+  if [[ -n "$default" ]]; then
+    hint=" [$default]"
+  fi
+  read -r -p "${prompt}${hint}: " REPLY
+  if [[ -z "$REPLY" && -n "$default" ]]; then
+    REPLY="$default"
+  fi
+}
+
+confirm() {
+  # confirm "Prompt" Y|N -> returns 0 for yes
+  local prompt="$1" default="${2:-N}" reply
+  local hint
+  if [[ "$default" =~ ^[Yy]$ ]]; then
+    hint="[Y/n]"
+  else
+    hint="[y/N]"
+  fi
+  read -r -p "${prompt} ${hint}: " reply
+  reply="${reply:-$default}"
+  [[ "$reply" =~ ^[Yy]$ ]]
+}
+
+menu_one() {
+  # menu_one "Prompt" default_index "label1" "label2" ...
+  # prints options, re-prompts until valid; sets MENU_CHOICE (1-based)
+  local prompt="$1" default="$2"
+  shift 2
+  local -a labels=("$@")
+  local n="${#labels[@]}" i choice
+  while true; do
+    echo "$prompt"
+    for (( i=0; i<n; i++ )); do
+      echo "  $((i+1))) ${labels[$i]}"
+    done
+    ask "Choice" "$default"
+    choice="$REPLY"
+    if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= n )); then
+      MENU_CHOICE="$choice"
+      return 0
+    fi
+    warn "Pick a number between 1 and $n."
+  done
+}
+
+menu_multi() {
+  # menu_multi "Prompt" "default_csv_indexes" "label1" "label2" ...
+  # Toggle with numbers (e.g. 2 or 1,3). Enter confirms when ≥1 selected.
+  # Sets MENU_SELECTED as space-separated 1-based indexes.
+  local prompt="$1" defaults="$2"
+  shift 2
+  local -a labels=("$@")
+  local n="${#labels[@]}"
+  local -a selected=()
+  local i d tok input
+
+  for (( i=0; i<n; i++ )); do
+    selected[$i]=0
+  done
+  IFS=',' read -r -a _defs <<< "$defaults"
+  for d in "${_defs[@]}"; do
+    d="${d//[[:space:]]/}"
+    if [[ "$d" =~ ^[0-9]+$ ]] && (( d >= 1 && d <= n )); then
+      selected[$((d-1))]=1
+    fi
+  done
+
+  echo "$prompt"
+  echo "${C_DIM}Toggle with numbers (e.g. 2 or 1,3). Enter when done.${C_RESET}"
+  while true; do
+    for (( i=0; i<n; i++ )); do
+      if (( selected[i] )); then
+        echo "  ${C_GREEN}[x]${C_RESET} $((i+1))) ${labels[$i]}"
+      else
+        echo "  [ ] $((i+1))) ${labels[$i]}"
+      fi
+    done
+    read -r -p "Toggle / Enter to confirm: " input
+    if [[ -z "$input" ]]; then
+      local count=0
+      MENU_SELECTED=()
+      for (( i=0; i<n; i++ )); do
+        if (( selected[i] )); then
+          MENU_SELECTED+=("$((i+1))")
+          (( count++ )) || true
+        fi
+      done
+      if (( count == 0 )); then
+        warn "Select at least one option."
+        continue
+      fi
+      return 0
+    fi
+    input="${input// /}"
+    IFS=',' read -r -a toks <<< "$input"
+    local any=0
+    for tok in "${toks[@]}"; do
+      if [[ "$tok" =~ ^[0-9]+$ ]] && (( tok >= 1 && tok <= n )); then
+        if (( selected[tok-1] )); then
+          selected[$((tok-1))]=0
+        else
+          selected[$((tok-1))]=1
+        fi
+        any=1
+      else
+        warn "Ignoring invalid choice: $tok"
+      fi
+    done
+    if (( ! any )); then
+      warn "Enter numbers 1–$n to toggle, or press Enter to confirm."
+    fi
+    echo
+  done
+}
+
+summary_panel() {
+  local url="$1" email="$2" filter="$3" profiles="$4" agents="$5" kontext="$6"
+  echo
+  echo "${C_BOLD}${C_GREEN}┌──────────────────────────────────────────────┐${C_RESET}"
+  echo "${C_BOLD}${C_GREEN}│  Setup complete                              │${C_RESET}"
+  echo "${C_BOLD}${C_GREEN}└──────────────────────────────────────────────┘${C_RESET}"
+  echo "  ${C_DIM}Jira URL${C_RESET}     $url"
+  echo "  ${C_DIM}Email${C_RESET}        $email"
+  echo "  ${C_DIM}Projects${C_RESET}     $filter"
+  echo "  ${C_DIM}Profile(s)${C_RESET}   $profiles"
+  echo "  ${C_DIM}Agents${C_RESET}       $agents"
+  echo "  ${C_DIM}Kontext${C_RESET}      $kontext"
+  echo
+  info "Restart selected agents so they reload MCP config."
+  info "Verify: no token in mcp.json; agent lists only enabled Jira tools."
+  info "Guide: $ROOT/docs/guide.md"
+  echo
+}
+
+# --- Banner ---
+banner
+
+# --- 1. Docker ---
+step 1 "Docker"
 if ! command -v docker >/dev/null 2>&1; then
-  echo "Docker is required. Install Docker Desktop, then re-run this script." >&2
+  err "Docker is required. Install Docker Desktop, then re-run this script."
   exit 1
 fi
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker is installed but not running. Start Docker Desktop, then re-run." >&2
+  err "Docker is installed but not running. Start Docker Desktop, then re-run."
   exit 1
 fi
-echo "Pulling pinned image: $IMAGE"
+ok "Docker is available"
+info "Pulling pinned image…"
+echo "${C_DIM}$IMAGE${C_RESET}"
 docker pull "$IMAGE"
-echo
+ok "Image ready"
 
-# --- Identity ---
-echo "Press Enter to keep a value shown in [brackets]."
-echo
+# --- 2. Identity ---
+step 2 "Jira identity"
 echo "Jira site URL — the address in your browser when using Jira"
 echo "(e.g. https://yourcompany.atlassian.net)."
-echo "Press Enter to use the default below."
-read -r -p "Jira site URL [$DEFAULT_URL]: " JIRA_URL
-JIRA_URL="${JIRA_URL:-$DEFAULT_URL}"
+ask "Jira site URL" "$DEFAULT_URL"
+JIRA_URL="$REPLY"
 echo
 echo "Jira email — the Atlassian account that owns the API token."
 echo "Required; there is no default."
-read -r -p "Jira email (API token owner): " JIRA_USERNAME
-if [[ -z "$JIRA_USERNAME" ]]; then
-  echo "Email is required." >&2
-  exit 1
-fi
+while true; do
+  ask "Jira email (API token owner)"
+  JIRA_USERNAME="$REPLY"
+  if [[ -n "$JIRA_USERNAME" ]]; then
+    break
+  fi
+  warn "Email is required."
+done
 echo
 echo "Projects filter — comma-separated Jira project keys the assistant may"
-echo "access (the ticket prefix, e.g. SUB in SUB-123). Press Enter to use the default."
-read -r -p "Jira projects filter [$DEFAULT_FILTER]: " JIRA_PROJECTS_FILTER
-JIRA_PROJECTS_FILTER="${JIRA_PROJECTS_FILTER:-$DEFAULT_FILTER}"
-echo
+echo "access (the ticket prefix, e.g. SUB in SUB-123)."
+ask "Jira projects filter" "$DEFAULT_FILTER"
+JIRA_PROJECTS_FILTER="$REPLY"
+ok "Identity set"
 
-# --- Token ---
+# --- 3. Token ---
+step 3 "API token (Keychain)"
 if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2>&1; then
-  echo "A Jira API token is already stored in Keychain as jira-mcp-token."
-  echo "Press Enter to keep it (default: No = keep). Type y to replace it."
-  read -r -p "Keychain already has jira-mcp-token. Replace it? [y/N]: " REPLACE
-  if [[ "${REPLACE:-}" =~ ^[Yy]$ ]]; then
+  info "A Jira API token is already stored in Keychain as jira-mcp-token."
+  if confirm "Replace the existing Keychain token?" N; then
     bash "$ROOT/scripts/macos/store-token.sh"
+    ok "Token updated in Keychain"
   else
-    echo "Keeping existing Keychain token."
+    ok "Keeping existing Keychain token"
   fi
 else
-  echo "Next you'll paste your Jira API token. It is stored only in Keychain"
-  echo "(not in config files). The characters are hidden as you type."
+  info "Next you'll paste your Jira API token. It is stored only in Keychain"
+  info "(not in config files). The characters are hidden as you type."
   bash "$ROOT/scripts/macos/store-token.sh"
+  ok "Token stored in Keychain"
 fi
-echo
 
-# --- Profile ---
-echo "Tool profile — which Jira actions the assistant may use."
-echo "Press Enter for 1 (readonly; recommended to start)."
-echo "  1) jira-readonly (default) — search + get issue only"
-echo "  2) jira — adds create/update/comment/transition"
-echo "  3) both"
-read -r -p "Choice [1]: " PROFILE_CHOICE
-PROFILE_CHOICE="${PROFILE_CHOICE:-1}"
+# --- 4. Profile ---
+step 4 "Tool profile"
+menu_one "Which Jira actions may the assistant use? (Enter keeps readonly)" 1 \
+  "jira-readonly — search + get issue only (recommended)" \
+  "jira — adds create / update / comment / transition" \
+  "both"
 INSTALL_READONLY=0
 INSTALL_WRITE=0
-case "$PROFILE_CHOICE" in
+case "$MENU_CHOICE" in
   1) INSTALL_READONLY=1 ;;
   2) INSTALL_WRITE=1 ;;
   3) INSTALL_READONLY=1; INSTALL_WRITE=1 ;;
-  *) echo "Invalid choice." >&2; exit 1 ;;
 esac
-echo
+PROFILE_SUMMARY=()
+(( INSTALL_READONLY )) && PROFILE_SUMMARY+=("jira-readonly")
+(( INSTALL_WRITE )) && PROFILE_SUMMARY+=("jira")
+ok "Profile: ${PROFILE_SUMMARY[*]}"
 
-# --- Agents ---
-echo "Agents — which AI apps should get this MCP config."
-echo "Enter a comma-separated list, or press Enter for cursor only."
-echo "  cursor, claude, vscode"
-read -r -p "Agents [cursor]: " AGENTS_RAW
-AGENTS_RAW="$(echo "${AGENTS_RAW:-cursor}" | tr '[:upper:]' '[:lower:]')"
+# --- 5. Agents ---
+step 5 "Agents"
+menu_multi "Which AI apps should get this MCP config? (default: cursor)" "1" \
+  "cursor" \
+  "claude (Claude Code)" \
+  "vscode"
 INSTALL_CURSOR=0
 INSTALL_CLAUDE=0
 INSTALL_VSCODE=0
-IFS=',' read -r -a AGENT_LIST <<< "$AGENTS_RAW"
-for a in "${AGENT_LIST[@]}"; do
-  a="$(echo "$a" | xargs)"
-  case "$a" in
-    cursor) INSTALL_CURSOR=1 ;;
-    claude|claude-code|claude_code) INSTALL_CLAUDE=1 ;;
-    vscode|vs-code|code) INSTALL_VSCODE=1 ;;
-    *) echo "Unknown agent: $a" >&2; exit 1 ;;
+AGENT_SUMMARY=()
+for idx in "${MENU_SELECTED[@]}"; do
+  case "$idx" in
+    1) INSTALL_CURSOR=1; AGENT_SUMMARY+=("cursor") ;;
+    2) INSTALL_CLAUDE=1; AGENT_SUMMARY+=("claude") ;;
+    3) INSTALL_VSCODE=1; AGENT_SUMMARY+=("vscode") ;;
   esac
 done
-if (( INSTALL_CURSOR + INSTALL_CLAUDE + INSTALL_VSCODE == 0 )); then
-  echo "Select at least one agent." >&2
-  exit 1
-fi
-echo
+ok "Agents: ${AGENT_SUMMARY[*]}"
+
+# --- 6. Merge configs ---
+step 6 "Write agent configs"
 
 build_entries() {
   local out="$1"
@@ -151,60 +337,64 @@ build_entries "$TMP_ENTRIES"
 MERGE="$ROOT/scripts/merge-mcp.py"
 
 if (( INSTALL_CURSOR )); then
-  echo "--- Cursor (~/.cursor/mcp.json) ---"
+  info "Cursor (~/.cursor/mcp.json)"
   mkdir -p "$HOME/.cursor"
   python3 "$MERGE" --config "$HOME/.cursor/mcp.json" --servers-key mcpServers --entries "$TMP_ENTRIES"
+  ok "Cursor config updated"
 fi
 
 if (( INSTALL_CLAUDE )); then
-  echo "--- Claude Code (~/.claude.json user mcpServers) ---"
+  info "Claude Code (~/.claude.json)"
   python3 "$MERGE" --config "$HOME/.claude.json" --servers-key mcpServers --entries "$TMP_ENTRIES"
+  ok "Claude Code config updated"
 fi
 
 if (( INSTALL_VSCODE )); then
   VSCODE_MCP="$HOME/Library/Application Support/Code/User/mcp.json"
-  echo "--- VS Code ($VSCODE_MCP) ---"
+  info "VS Code ($VSCODE_MCP)"
   mkdir -p "$(dirname "$VSCODE_MCP")"
   python3 "$MERGE" --config "$VSCODE_MCP" --servers-key servers --entries "$TMP_ENTRIES" --vscode-stdio
+  ok "VS Code config updated"
 fi
-echo
 
-# --- Kontext (recommended, optional) ---
-echo "Kontext (optional, recommended) — extra guardrails around agent tool use."
-echo "Press Enter to install/configure it (default: Yes). Type n to skip."
-read -r -p "Install/configure Kontext CLI? (recommended) [Y/n]: " KONTEXT
-KONTEXT="${KONTEXT:-Y}"
-if [[ "$KONTEXT" =~ ^[Yy]$ ]]; then
+# --- 7. Kontext ---
+step 7 "Kontext (optional, recommended)"
+echo "Extra guardrails around agent tool use."
+KONTEXT_SUMMARY="skipped"
+if confirm "Install/configure Kontext CLI?" Y; then
+  KONTEXT_SUMMARY="offered"
   if command -v brew >/dev/null 2>&1; then
     if ! command -v kontext >/dev/null 2>&1; then
-      echo "Installing Kontext via Homebrew cask..."
+      info "Installing Kontext via Homebrew cask…"
       brew install --cask kontext-security/tap/kontext || {
-        echo "Kontext install failed. You can retry later: brew install --cask kontext-security/tap/kontext" >&2
+        warn "Kontext install failed. Retry later: brew install --cask kontext-security/tap/kontext"
       }
     fi
     if command -v kontext >/dev/null 2>&1; then
-      echo "Run: kontext setup   (paste your Kontext API key when asked)"
-      echo "Then: kontext doctor"
-      echo "Start in Observe mode; switch to Enforce after a few days of baseline."
-      echo "Press Enter to skip running setup now (default: No). Type y to run it."
-      read -r -p "Run 'kontext setup' now? [y/N]: " RUN_SETUP
-      if [[ "${RUN_SETUP:-}" =~ ^[Yy]$ ]]; then
+      ok "kontext is on PATH"
+      info "Run: kontext setup   (paste your Kontext API key when asked)"
+      info "Then: kontext doctor"
+      info "Start in Observe mode; switch to Enforce after a few days of baseline."
+      if confirm "Run 'kontext setup' now?" N; then
         kontext setup || true
       fi
       if command -v kontext >/dev/null 2>&1; then
         kontext doctor || true
       fi
+      KONTEXT_SUMMARY="configured"
     fi
   else
-    echo "Homebrew not found. Install Kontext from https://docs.kontext.security/getting-started/quickstart when ready."
+    warn "Homebrew not found. Install Kontext from https://docs.kontext.security/getting-started/quickstart when ready."
+    KONTEXT_SUMMARY="manual (no Homebrew)"
   fi
 else
-  echo "Skipping Kontext. You can add it later — see docs/guide.md."
+  info "Skipping Kontext. You can add it later — see docs/guide.md."
 fi
 
-echo
-echo "=== Setup complete ==="
-echo "Restart selected agents so they reload MCP config."
-echo "Default profile is readonly. Writes use the 'jira' server when installed."
-echo "Verify: no token in mcp.json; agent lists only enabled Jira tools."
-echo "Guide: $ROOT/docs/guide.md"
+summary_panel \
+  "$JIRA_URL" \
+  "$JIRA_USERNAME" \
+  "$JIRA_PROJECTS_FILTER" \
+  "${PROFILE_SUMMARY[*]}" \
+  "${AGENT_SUMMARY[*]}" \
+  "$KONTEXT_SUMMARY"
