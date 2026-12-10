@@ -27,19 +27,32 @@ docker pull "$IMAGE"
 echo
 
 # --- Identity ---
+echo "Press Enter to keep a value shown in [brackets]."
+echo
+echo "Jira site URL — the address in your browser when using Jira"
+echo "(e.g. https://yourcompany.atlassian.net)."
+echo "Press Enter to use the default below."
 read -r -p "Jira site URL [$DEFAULT_URL]: " JIRA_URL
 JIRA_URL="${JIRA_URL:-$DEFAULT_URL}"
+echo
+echo "Jira email — the Atlassian account that owns the API token."
+echo "Required; there is no default."
 read -r -p "Jira email (API token owner): " JIRA_USERNAME
 if [[ -z "$JIRA_USERNAME" ]]; then
   echo "Email is required." >&2
   exit 1
 fi
+echo
+echo "Projects filter — comma-separated Jira project keys the assistant may"
+echo "access (the ticket prefix, e.g. SUB in SUB-123). Press Enter to use the default."
 read -r -p "Jira projects filter [$DEFAULT_FILTER]: " JIRA_PROJECTS_FILTER
 JIRA_PROJECTS_FILTER="${JIRA_PROJECTS_FILTER:-$DEFAULT_FILTER}"
 echo
 
 # --- Token ---
 if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2>&1; then
+  echo "A Jira API token is already stored in Keychain as jira-mcp-token."
+  echo "Press Enter to keep it (default: No = keep). Type y to replace it."
   read -r -p "Keychain already has jira-mcp-token. Replace it? [y/N]: " REPLACE
   if [[ "${REPLACE:-}" =~ ^[Yy]$ ]]; then
     bash "$ROOT/scripts/macos/store-token.sh"
@@ -47,12 +60,15 @@ if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2
     echo "Keeping existing Keychain token."
   fi
 else
+  echo "Next you'll paste your Jira API token. It is stored only in Keychain"
+  echo "(not in config files). The characters are hidden as you type."
   bash "$ROOT/scripts/macos/store-token.sh"
 fi
 echo
 
 # --- Profile ---
-echo "Tool profile:"
+echo "Tool profile — which Jira actions the assistant may use."
+echo "Press Enter for 1 (readonly; recommended to start)."
 echo "  1) jira-readonly (default) — search + get issue only"
 echo "  2) jira — adds create/update/comment/transition"
 echo "  3) both"
@@ -69,7 +85,8 @@ esac
 echo
 
 # --- Agents ---
-echo "Which agent(s) should receive the MCP config? (comma-separated)"
+echo "Agents — which AI apps should get this MCP config."
+echo "Enter a comma-separated list, or press Enter for cursor only."
 echo "  cursor, claude, vscode"
 read -r -p "Agents [cursor]: " AGENTS_RAW
 AGENTS_RAW="$(echo "${AGENTS_RAW:-cursor}" | tr '[:upper:]' '[:lower:]')"
@@ -153,6 +170,8 @@ fi
 echo
 
 # --- Kontext (recommended, optional) ---
+echo "Kontext (optional, recommended) — extra guardrails around agent tool use."
+echo "Press Enter to install/configure it (default: Yes). Type n to skip."
 read -r -p "Install/configure Kontext CLI? (recommended) [Y/n]: " KONTEXT
 KONTEXT="${KONTEXT:-Y}"
 if [[ "$KONTEXT" =~ ^[Yy]$ ]]; then
@@ -167,6 +186,7 @@ if [[ "$KONTEXT" =~ ^[Yy]$ ]]; then
       echo "Run: kontext setup   (paste your Kontext API key when asked)"
       echo "Then: kontext doctor"
       echo "Start in Observe mode; switch to Enforce after a few days of baseline."
+      echo "Press Enter to skip running setup now (default: No). Type y to run it."
       read -r -p "Run 'kontext setup' now? [y/N]: " RUN_SETUP
       if [[ "${RUN_SETUP:-}" =~ ^[Yy]$ ]]; then
         kontext setup || true

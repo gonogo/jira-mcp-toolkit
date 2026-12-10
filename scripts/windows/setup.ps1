@@ -25,14 +25,25 @@ Write-Host "Pulling pinned image: $Image"
 docker pull $Image
 Write-Host ""
 
+Write-Host "Press Enter to keep a value shown in [brackets]."
+Write-Host ""
+Write-Host "Jira site URL — the address in your browser when using Jira"
+Write-Host "(e.g. https://yourcompany.atlassian.net)."
+Write-Host "Press Enter to use the default below."
 $JiraUrl = Read-Host "Jira site URL [$DefaultUrl]"
 if ([string]::IsNullOrWhiteSpace($JiraUrl)) { $JiraUrl = $DefaultUrl }
 
+Write-Host ""
+Write-Host "Jira email — the Atlassian account that owns the API token."
+Write-Host "Required; there is no default."
 $JiraUsername = Read-Host "Jira email (API token owner)"
 if ([string]::IsNullOrWhiteSpace($JiraUsername)) {
     throw "Email is required."
 }
 
+Write-Host ""
+Write-Host "Projects filter — comma-separated Jira project keys the assistant may"
+Write-Host "access (the ticket prefix, e.g. SUB in SUB-123). Press Enter to use the default."
 $JiraProjectsFilter = Read-Host "Jira projects filter [$DefaultFilter]"
 if ([string]::IsNullOrWhiteSpace($JiraProjectsFilter)) { $JiraProjectsFilter = $DefaultFilter }
 Write-Host ""
@@ -45,6 +56,8 @@ Import-Module CredentialManager
 
 $existing = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
 if ($existing) {
+    Write-Host "A Jira API token is already stored in Credential Manager as jira-mcp-token."
+    Write-Host "Press Enter to keep it (default: No = keep). Type y to replace it."
     $replace = Read-Host "Credential Manager already has jira-mcp-token. Replace it? [y/N]"
     if ($replace -match '^[Yy]$') {
         & (Join-Path $Root "scripts\windows\store-token.ps1")
@@ -52,11 +65,14 @@ if ($existing) {
         Write-Host "Keeping existing credential."
     }
 } else {
+    Write-Host "Next you'll paste your Jira API token. It is stored only in Credential"
+    Write-Host "Manager (not in config files). Enter it as the password when prompted."
     & (Join-Path $Root "scripts\windows\store-token.ps1")
 }
 Write-Host ""
 
-Write-Host "Tool profile:"
+Write-Host "Tool profile — which Jira actions the assistant may use."
+Write-Host "Press Enter for 1 (readonly; recommended to start)."
 Write-Host "  1) jira-readonly (default) — search + get issue only"
 Write-Host "  2) jira — adds create/update/comment/transition"
 Write-Host "  3) both"
@@ -72,7 +88,8 @@ switch ($profileChoice) {
 }
 Write-Host ""
 
-Write-Host "Which agent(s) should receive the MCP config? (comma-separated)"
+Write-Host "Agents — which AI apps should get this MCP config."
+Write-Host "Enter a comma-separated list, or press Enter for cursor only."
 Write-Host "  cursor, claude, vscode"
 $agentsRaw = Read-Host "Agents [cursor]"
 if ([string]::IsNullOrWhiteSpace($agentsRaw)) { $agentsRaw = "cursor" }
@@ -175,6 +192,8 @@ finally {
 }
 
 Write-Host ""
+Write-Host "Kontext (optional, recommended) — extra guardrails around agent tool use."
+Write-Host "Press Enter to install/configure it (default: Yes). Type n to skip."
 $kontext = Read-Host "Install/configure Kontext CLI? (recommended) [Y/n]"
 if ([string]::IsNullOrWhiteSpace($kontext)) { $kontext = "Y" }
 if ($kontext -match '^[Yy]$') {
@@ -184,6 +203,7 @@ if ($kontext -match '^[Yy]$') {
     Write-Host "Then run: kontext doctor"
     Write-Host "Start in Observe mode; switch to Enforce after a few days of baseline."
     if (Get-Command kontext -ErrorAction SilentlyContinue) {
+        Write-Host "Press Enter to skip running setup now (default: No). Type y to run it."
         $runSetup = Read-Host "kontext found on PATH. Run 'kontext setup' now? [y/N]"
         if ($runSetup -match '^[Yy]$') {
             & kontext setup

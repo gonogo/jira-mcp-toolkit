@@ -65,15 +65,17 @@ cd ~/path/to/hardened-jira-mcp
 ./scripts/macos/setup.sh
 ```
 
+The script explains each prompt as it goes. Where a value appears in **[brackets]**, press **Enter** to keep that default; type a new value only if you need to override it. Email has no default and must be typed.
+
 The script will:
 
 1. **Pull the pinned Docker image.** "Pull" means download it. "Pinned" means it always uses one exact version (see below).
-2. **Ask for your site URL, email and project filter.**
+2. **Ask for your site URL, email and project filter.** Site URL and project filter have defaults; email does not.
 3. **Save your token in Keychain** as `jira-mcp-token`, or keep the one that's already there. You type the token at a hidden prompt.
-4. **Ask which profile to install:** **readonly**, **writes**, or **both**.
-5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination.
+4. **Ask which profile to install:** **readonly**, **writes**, or **both**. Enter keeps readonly.
+5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination. Enter keeps cursor only.
 6. **Make a backup of each selected config file, then merge in only the Jira entries.** "Merge" means it adds or updates just the Jira server entries in the file and leaves everything else as it was.
-7. **Offer to install Kontext.** This is recommended but not required.
+7. **Offer to install Kontext.** This is recommended but not required. Enter accepts the recommended Yes.
 
 When it's done, **fully quit and reopen** each AI app you configured. They only read their MCP settings when they start.
 
