@@ -7,7 +7,7 @@
       "JIRA_USERNAME": "YOUR_EMAIL@example.com",
       "JIRA_PROJECTS_FILTER": "SUB",
       "ENABLED_TOOLS": "jira_search,jira_get_issue",
-      "MCP_ATLASSIAN_IMAGE": "ghcr.io/sooperset/mcp-atlassian:0.24.8"
+      "MCP_ATLASSIAN_IMAGE": "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b"
     }
   }
 }

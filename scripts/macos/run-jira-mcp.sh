@@ -3,7 +3,7 @@
 # Intended as the MCP stdio command — no token is written to disk.
 set -euo pipefail
 
-IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8}"
+IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
 ACCOUNT="${JIRA_KEYCHAIN_ACCOUNT:-$USER}"
 SERVICE="${JIRA_KEYCHAIN_SERVICE:-jira-mcp-token}"
 

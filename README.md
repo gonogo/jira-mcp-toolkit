@@ -18,7 +18,7 @@ This repo is **standalone**. It does not modify other project repositories.
 .\scripts\windows\setup.ps1
 ```
 
-Setup will pull `ghcr.io/sooperset/mcp-atlassian:0.24.8`, store `jira-mcp-token` in Keychain / Credential Manager, ask which agent(s) and which tool profile to install, merge into each client config with a timestamped backup, and offer Kontext.
+Setup will pull `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`, store `jira-mcp-token` in Keychain / Credential Manager, ask which agent(s) and which tool profile to install, merge into each client config with a timestamped backup, and offer Kontext.
 
 ## Defaults (EPR / eaflood)
 

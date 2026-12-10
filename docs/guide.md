@@ -9,7 +9,7 @@ This repo sets up a **local** Jira MCP server for Cursor, Claude Code, and/or VS
 | `jira-readonly` (default) | Search and open issues only |
 | `jira` (opt-in) | Also create/update issues, comment, and transition |
 | OS key store | Holds `jira-mcp-token` — never written into config files |
-| Docker | Runs `ghcr.io/sooperset/mcp-atlassian:0.24.8` read-only, no extra capabilities |
+| Docker | Runs `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` read-only, no extra capabilities |
 | Kontext (recommended) | Optional policy layer: observe first, then enforce |
 
 EPR defaults baked into templates and setup:
@@ -111,7 +111,7 @@ Windows: download the signed release from the Kontext CLI project, put `kontext.
 |---|---|
 | Agent has no Jira tools | Restart the agent; confirm the right profile was merged into the right config file |
 | “no Keychain item” / credential missing | Re-run `store-token` script or full setup |
-| Docker errors | Docker Desktop running? Image pulled? `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8` |
+| Docker errors | Docker Desktop running? Image pulled? `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` |
 | Want to undo a merge | Restore the `.bak.<timestamp>` file next to the config |
 | Kontext doctor fails | Re-run `kontext setup`; on macOS after upgrades try `kontext doctor --fix` |
 | Token in a config file | That is a bug — remove it, restore from backup if needed, and store the token only in the OS key store |
