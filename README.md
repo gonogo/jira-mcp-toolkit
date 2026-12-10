@@ -10,6 +10,8 @@ This repo stands alone. It does not change any other project.
 
 ## Quick start
 
+Before setup, create an Atlassian API token for your account email at [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens). Prefer a scoped, short-lived token without delete or admin rights. You'll paste it when the setup script asks (it goes into the OS key store, not a config file).
+
 Run these from the **repo root** (wherever you cloned this repo — not a fixed path).
 
 **macOS**

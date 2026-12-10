@@ -45,7 +45,7 @@ If your Jira site or projects are different, enter your own values when setup as
 
    If this prints a lot of system information, Docker is running. If it prints an error such as "Cannot connect to the Docker daemon", start Docker Desktop first. The **daemon** is the background service that does Docker's work.
 
-2. **Create an Atlassian API token** for your Atlassian account email. You do this in your Atlassian account settings, under Security, then API tokens.
+2. **Create an Atlassian API token** for your Atlassian account email at [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens).
    - If your organisation allows **scoped** tokens, use one. A scoped token is limited to certain permissions.
    - If it allows **short-lived** tokens, use one. A short-lived token expires after a set time.
    - Avoid giving the token delete or admin rights. If it leaks, a narrower token does less damage.
