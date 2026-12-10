@@ -1,0 +1,20 @@
+{
+  "jira-readonly": {
+    "command": "powershell.exe",
+    "args": [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "REPO_ROOT\\scripts\\windows\\run-jira-mcp.ps1"
+    ],
+    "env": {
+      "JIRA_URL": "https://eaflood.atlassian.net",
+      "JIRA_USERNAME": "YOUR_EMAIL@example.com",
+      "JIRA_PROJECTS_FILTER": "SUB",
+      "ENABLED_TOOLS": "jira_search,jira_get_issue",
+      "MCP_ATLASSIAN_IMAGE": "ghcr.io/sooperset/mcp-atlassian:0.24.8"
+    }
+  }
+}

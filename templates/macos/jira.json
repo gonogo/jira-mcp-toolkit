@@ -1,0 +1,13 @@
+{
+  "jira": {
+    "command": "REPO_ROOT/scripts/macos/run-jira-mcp.sh",
+    "args": [],
+    "env": {
+      "JIRA_URL": "https://eaflood.atlassian.net",
+      "JIRA_USERNAME": "YOUR_EMAIL@example.com",
+      "JIRA_PROJECTS_FILTER": "SUB",
+      "ENABLED_TOOLS": "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue",
+      "MCP_ATLASSIAN_IMAGE": "ghcr.io/sooperset/mcp-atlassian:0.24.8"
+    }
+  }
+}

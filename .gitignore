@@ -1,0 +1,11 @@
+.DS_Store
+*.bak
+*.bak.*
+.env
+.env.*
+!.env.example
+*.log
+.idea/
+.vscode/
+*.swp
+*~
