@@ -592,7 +592,10 @@ merge_agent_config() {
   if [[ -n "${synced:-}" ]]; then
     info "Also syncing shared Jira env on existing: ${synced//,/, }"
   fi
-  python3 "$MERGE" --config "$config" --servers-key "$servers_key" --entries "$entries_for_merge" "${extra_args[@]}"
+  # ${arr[@]+"${arr[@]}"} avoids "unbound variable" under set -u when the array is empty
+  # (Cursor/Claude have no extra merge flags; VS Code passes --vscode-stdio).
+  python3 "$MERGE" --config "$config" --servers-key "$servers_key" --entries "$entries_for_merge" \
+    ${extra_args[@]+"${extra_args[@]}"}
   rm -f "$entries_for_merge"
   ok "$label config updated"
 }
