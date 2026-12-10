@@ -9,7 +9,7 @@ if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
 }
 Import-Module CredentialManager
 
-$cred = Get-Credential -UserName "jira-mcp" -Message "Paste your Jira API Token as the password"
+$cred = Get-Credential -UserName "jira-mcp" -Message "Paste your scoped Jira API token (from id.atlassian.com) as the password"
 New-StoredCredential -Target $Target -Credentials $cred -Persist LocalMachine | Out-Null
 
 Write-Host "Stored credential target '$Target'."

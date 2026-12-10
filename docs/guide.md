@@ -6,7 +6,7 @@ This repo sets up a way for AI coding assistants (Cursor, Claude Code and VS Cod
 
 "Hardened" means the setup is deliberately locked down in three ways:
 
-1. **Your Atlassian API token never sits in a plain-text config file.** It's kept in your operating system's built-in password vault, called the **OS key store**. On macOS that's **Keychain**. On Windows it's **Credential Manager**. An **API token** is a long secret string that works like a password for scripts and programs, so anyone who has it can act as you in Jira.
+1. **Your scoped Atlassian API token never sits in a plain-text config file.** It's kept in your operating system's built-in password vault, called the **OS key store**. On macOS that's **Keychain**. On Windows it's **Credential Manager**. A **scoped API token** is a long secret string limited to permissions you choose; anyone who has it can act as you in Jira within those scopes.
 2. **The MCP server runs inside a Docker container with very few permissions.** **Docker** runs programs in isolated "boxes" called **containers**. A container is built from an **image**, which is a packaged snapshot of the program and everything it needs. Here the container gets a read-only filesystem and no extra Linux privileges.
 3. **Only a short list of tools is switched on.** This is called an **allowlist**: everything is blocked unless it's explicitly allowed. By default the assistant can only search and read issues. It can't change them.
 
@@ -26,12 +26,53 @@ It's **local**. Everything runs on your own computer rather than through a hoste
 
 The two `jira-*` entries are called **profiles**: two versions of the same server with different tool allowlists.
 
-During setup you'll be asked for your Jira **site URL** and a **project filter**. The project filter limits the assistant to certain Jira projects. Each project has a short **project key**, which is the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`. The templates ship with these defaults:
+During setup you'll be asked for your Jira **site URL** (the address in your browser) and a **project filter**. Setup looks up your site's **Cloud ID** and writes the **gateway** URL that scoped tokens require into each agent config. The project filter limits the assistant to certain Jira projects. Each project has a short **project key**, which is the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`. The templates ship with these defaults:
 
-- Site: `https://eaflood.atlassian.net`
+- Site (browser): `https://eaflood.atlassian.net`
+- API URL stored as `JIRA_URL`: `https://api.atlassian.com/ex/jira/<cloudId>`
 - Projects filter: `SUB`
 
 If your Jira site or projects are different, enter your own values when setup asks.
+
+---
+
+## Scoped API tokens
+
+This toolkit assumes a **scoped** Atlassian API token (also called an API token **with scopes**). A scoped token is limited to the permissions you pick when you create it. Scoped tokens only work against Atlassian's API **gateway**, not against your normal browser site URL:
+
+| Kind of URL | Example | Use with scoped token? |
+|---|---|---|
+| Site (browser) | `https://eaflood.atlassian.net` | No — typically `401 Unauthorized` |
+| Gateway (API) | `https://api.atlassian.com/ex/jira/<cloudId>` | Yes |
+
+Setup asks for the site URL, fetches `https://<site>/_edge/tenant_info` to read `cloudId`, and stores the gateway URL as `JIRA_URL`. You can also open that `tenant_info` page in a browser and copy the UUID yourself if lookup fails.
+
+### How to create the token
+
+1. Open [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens).
+2. Choose **Create API token with scopes** (not the plain "Create API token" without scopes).
+3. Name it something you'll recognise (for example `hardened-jira-mcp-readonly`).
+4. Set a **short expiry** if your organisation allows it (days to months, not years).
+5. Select app **Jira**.
+6. Add the **classic** scopes below (prefer classic over long lists of granular scopes — one classic scope covers the REST calls these tools need).
+7. Create the token, copy it once, and paste it when setup (or `store-token`) asks. Store it only in the OS key store; never in `mcp.json` or chat.
+
+Official overview: [Manage API tokens for your Atlassian account](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/).
+
+### Which scopes to set
+
+Use **classic** scopes:
+
+| Profile you install | Classic scopes | What they allow |
+|---|---|---|
+| `jira-readonly` (default) | `read:jira-work` | Search issues and open issue details (`jira_search`, `jira_get_issue`) |
+| `jira` (writes) or **both** | `read:jira-work`, `write:jira-work`, `read:jira-user` | Above, plus create/update issues, comments, and transitions; `read:jira-user` helps with assignee/user fields |
+
+Do **not** add delete or admin scopes. This repo's allowlist never exposes delete tools, and a narrower token still limits damage if the token leaks.
+
+If you later add the write profile, create a new token with the write scopes (or update your mental checklist and replace the stored token), then run setup again and choose to replace the key-store entry.
+
+Auth is still **email + token** (HTTP Basic). You do not need OAuth for this toolkit.
 
 ---
 
@@ -45,12 +86,9 @@ If your Jira site or projects are different, enter your own values when setup as
 
    If this prints a lot of system information, Docker is running. If it prints an error such as "Cannot connect to the Docker daemon", start Docker Desktop first. The **daemon** is the background service that does Docker's work.
 
-2. **Create an Atlassian API token** for your Atlassian account email at [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens).
-   - If your organisation allows **scoped** tokens, use one. A scoped token is limited to certain permissions.
-   - If it allows **short-lived** tokens, use one. A short-lived token expires after a set time.
-   - Avoid giving the token delete or admin rights. If it leaks, a narrower token does less damage.
+2. **Create a scoped Atlassian API token** for your account email (see [Scoped API tokens](#scoped-api-tokens) above).
 
-3. **Have your Jira site URL and email to hand.** The site URL is the address you see in your browser when using Jira, such as `https://yourcompany.atlassian.net`.
+3. **Have your Jira site URL and email to hand.** The site URL is the address you see in your browser when using Jira, such as `https://yourcompany.atlassian.net`. Setup turns that into the gateway URL automatically.
 
 You **don't** need to change any other project repositories. This is a standalone personal tool. It only changes the settings of the AI apps on your machine.
 
@@ -70,9 +108,9 @@ Setup is an interactive terminal wizard with numbered steps. Where a value appea
 The script will:
 
 1. **Pull the pinned Docker image.** "Pull" means download it. "Pinned" means it always uses one exact version (see below).
-2. **Ask for your site URL, email and project filter.** Site URL and project filter have defaults; email does not.
-3. **Save your token in Keychain** as `jira-mcp-token`, or keep the one that's already there. You type the token at a hidden prompt.
-4. **Ask which profile to install:** **readonly**, **writes**, or **both**. Enter keeps readonly.
+2. **Ask for your site URL, email and project filter.** It looks up your Cloud ID and sets `JIRA_URL` to the scoped-token gateway. Site URL and project filter have defaults; email does not.
+3. **Ask which profile to install:** **readonly**, **writes**, or **both**. Enter keeps readonly. The next step shows the scopes that profile needs.
+4. **Save your scoped token in Keychain** as `jira-mcp-token`, or keep the one that's already there. You type the token at a hidden prompt.
 5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination via the checklist. Enter keeps cursor only.
 6. **Make a backup of each selected config file, then merge in only the Jira entries.** "Merge" means it adds or updates just the Jira server entries in the file and leaves everything else as it was.
 7. **Offer to install Kontext.** This is recommended but not required. Enter accepts the recommended Yes.
@@ -92,7 +130,7 @@ cd C:\path\to\hardened-jira-mcp
 .\scripts\windows\setup.ps1
 ```
 
-The steps and wizard UX are the same as on macOS. The token goes into **Windows Credential Manager** under the name `jira-mcp-token`, and Docker Desktop runs the container.
+The steps and wizard UX are the same as on macOS (including Cloud ID lookup and scoped-token guidance). The token goes into **Windows Credential Manager** under the name `jira-mcp-token`, and Docker Desktop runs the container.
 
 **Python 3** must be installed. The script uses it only to edit the JSON config files safely. JSON is the text format these config files use, and editing it with a proper parser avoids breaking the file with a misplaced comma or bracket. If you get a script-execution error, your PowerShell **execution policy** (a Windows setting that controls whether scripts may run) may be blocking it. Check your organisation's guidance before changing it.
 
@@ -123,14 +161,14 @@ To give you a feel for it, a Cursor entry looks roughly like this. The exact con
       "command": "/path/to/hardened-jira-mcp/scripts/macos/run-jira-mcp.sh",
       "env": {
         "MCP_ATLASSIAN_IMAGE": "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:...",
-        "JIRA_URL": "https://eaflood.atlassian.net"
+        "JIRA_URL": "https://api.atlassian.com/ex/jira/YOUR_CLOUD_ID"
       }
     }
   }
 }
 ```
 
-There's **no token** in there. The run script fetches the token from the key store each time the server starts.
+There's **no token** in there. The run script fetches the token from the key store each time the server starts. `JIRA_URL` must be the **gateway** form above when using a scoped token — not `https://eaflood.atlassian.net`.
 
 Some setup work happens **only once**, whichever apps you pick: pulling the Docker image, storing the token, offering Kontext, and choosing the profile. The **backup and merge** step happens **once for each app you pick**. Any other MCP servers already in those files are left untouched.
 
@@ -142,7 +180,7 @@ Start with **`jira-readonly`**. It covers everyday questions like "find the tick
 
 Install the **`jira`** profile (the one that can make changes) only when you actually need the assistant to create or edit issues. Even then:
 
-- **Use a scoped API token without delete permission**, so the token itself can't delete things even if something goes wrong.
+- **Use a scoped API token with `read:jira-work`, `write:jira-work`, and `read:jira-user` only** — no delete or admin scopes — so the token itself can't delete things even if something goes wrong.
 - **Keep Kontext running in Enforce mode** (explained in the next section) once you've finished the initial observation period.
 - **Remember that Jira has no recycle bin for deleted issues.** This setup doesn't include any delete tools, but a bad edit, such as overwriting a description or moving many tickets to the wrong status, can still cause real trouble.
 
@@ -204,7 +242,10 @@ kontext doctor
 | Symptom | What to check |
 |---|---|
 | The assistant has no Jira tools | Fully quit and restart the AI app. Then open its config file (see the table above) and check that the profile you expected is there. |
+| `401 Unauthorized` / auth failures with a fresh token | Almost always a **scoped token + wrong URL**. `JIRA_URL` must be `https://api.atlassian.com/ex/jira/<cloudId>`, not `https://….atlassian.net`. Re-run setup so it resolves the Cloud ID, or fix `JIRA_URL` in the agent config and restart the app. Also confirm you created **Create API token with scopes** (not an unscoped token) and included the scopes for your profile. |
+| Empty results or permission errors on search/get | The token may be missing `read:jira-work`, or your Atlassian user lacks Browse Projects on that project. Check scopes and the projects filter. |
 | "no Keychain item" or a missing-credential error | The token isn't in the key store. From the repo root, run `./scripts/macos/store-token.sh` (macOS) or `.\scripts\windows\store-token.ps1` (Windows), or just run setup again. |
+| Cloud ID lookup failed during setup | Open `https://<your-site>.atlassian.net/_edge/tenant_info` in a browser, copy the `cloudId` UUID, and paste it when setup asks. |
 | Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` |
 | You want to undo a merge | Next to each config file there's a backup named like `mcp.json.bak.<timestamp>`. Copy it back over the config file, for example `cp ~/.cursor/mcp.json.bak.20261210-164800 ~/.cursor/mcp.json` |
 | `kontext doctor` reports problems | Run `kontext setup` again. On macOS, after upgrading Kontext, try `kontext doctor --fix`. |
@@ -334,4 +375,4 @@ This tool intentionally does **not** handle:
 - **Editing other application repositories.** It only touches your AI apps' config files.
 - **Hosted Atlassian Rovo or OAuth allowlisting.** Rovo is Atlassian's own cloud-hosted AI and MCP offering. **OAuth** is the "log in with…" style of authorisation, where an app gets access without seeing your password. This repo runs the server locally and uses an API token instead.
 - **Writing custom Kontext policy files.** Kontext rules are written in **YAML**, a human-readable configuration format. This guide only covers moving from Observe to Enforce.
-- **Other ways of connecting or logging in to Jira.** Version 1 supports exactly one method: site URL, email and API token.
+- **Other ways of connecting or logging in to Jira.** Version 1 supports exactly one method: scoped API token with email (Basic auth) against the Atlassian gateway URL derived from your site.

@@ -71,6 +71,50 @@ check_no_token "$HOME/.cursor/mcp.json"
 check_no_token "$HOME/.claude.json"
 check_no_token "$HOME/Library/Application Support/Code/User/mcp.json"
 
+# 1b) Scoped tokens need the Atlassian gateway URL in JIRA_URL
+check_gateway_url() {
+  local file="$1"
+  if [[ ! -f "$file" ]]; then
+    return
+  fi
+  python3 - "$file" <<'PY'
+import json, sys
+path = sys.argv[1]
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except Exception:
+    sys.exit(2)
+servers = data.get("mcpServers") or data.get("servers") or {}
+bad = []
+checked = 0
+for name, entry in servers.items():
+    if name not in ("jira", "jira-readonly"):
+        continue
+    checked += 1
+    url = str(((entry or {}).get("env") or {}).get("JIRA_URL") or "")
+    if not url.startswith("https://api.atlassian.com/ex/jira/"):
+        bad.append(f"{name}: {url or '(missing)'}")
+if checked == 0:
+    sys.exit(0)
+if bad:
+    print("; ".join(bad))
+    sys.exit(1)
+sys.exit(0)
+PY
+  local status=$?
+  if [[ $status -eq 0 ]]; then
+    pass "JIRA_URL uses scoped-token gateway in $file (or no jira entries)"
+  elif [[ $status -eq 2 ]]; then
+    info "could not parse $file for JIRA_URL check"
+  else
+    fail "JIRA_URL must be https://api.atlassian.com/ex/jira/<cloudId> in $file (scoped tokens fail on *.atlassian.net)"
+  fi
+}
+
+check_gateway_url "$HOME/.cursor/mcp.json"
+check_gateway_url "$HOME/.claude.json"
+check_gateway_url "$HOME/Library/Application Support/Code/User/mcp.json"
+
 # 2) Docker image present
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   if docker image inspect "$IMAGE" >/dev/null 2>&1; then

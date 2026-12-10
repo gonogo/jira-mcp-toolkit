@@ -46,6 +46,45 @@ Test-NoToken (Join-Path $env:USERPROFILE ".cursor\mcp.json")
 Test-NoToken (Join-Path $env:USERPROFILE ".claude.json")
 Test-NoToken (Join-Path $env:APPDATA "Code\User\mcp.json")
 
+function Test-GatewayUrl([string]$Path) {
+    if (-not (Test-Path $Path)) { return }
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+    if (-not $py) {
+        Info "Python missing — skip JIRA_URL gateway check for $Path"
+        return
+    }
+    $code = @'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+servers = data.get("mcpServers") or data.get("servers") or {}
+bad = []
+checked = 0
+for name, entry in servers.items():
+    if name not in ("jira", "jira-readonly"):
+        continue
+    checked += 1
+    url = str(((entry or {}).get("env") or {}).get("JIRA_URL") or "")
+    if not url.startswith("https://api.atlassian.com/ex/jira/"):
+        bad.append(f"{name}: {url or '(missing)'}")
+if checked and bad:
+    print("; ".join(bad))
+    sys.exit(1)
+sys.exit(0)
+'@
+    & $py.Source -c $code $Path
+    if ($LASTEXITCODE -eq 0) {
+        Pass "JIRA_URL uses scoped-token gateway in $Path (or no jira entries)"
+    } else {
+        Fail "JIRA_URL must be https://api.atlassian.com/ex/jira/<cloudId> in $Path (scoped tokens fail on *.atlassian.net)"
+    }
+}
+
+Test-GatewayUrl (Join-Path $env:USERPROFILE ".cursor\mcp.json")
+Test-GatewayUrl (Join-Path $env:USERPROFILE ".claude.json")
+Test-GatewayUrl (Join-Path $env:APPDATA "Code\User\mcp.json")
+
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     docker image inspect $Image 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { Pass "Docker image present: $Image" }

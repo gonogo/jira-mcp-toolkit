@@ -5,8 +5,9 @@ set -euo pipefail
 ACCOUNT="${JIRA_KEYCHAIN_ACCOUNT:-$USER}"
 SERVICE="${JIRA_KEYCHAIN_SERVICE:-jira-mcp-token}"
 
-echo "Storing Jira API token in Keychain as service '${SERVICE}' (account: ${ACCOUNT})."
-echo "Paste the token when prompted. It will not be echoed."
+echo "Storing scoped Jira API token in Keychain as service '${SERVICE}' (account: ${ACCOUNT})."
+echo "Paste the token from id.atlassian.com (Create API token with scopes)."
+echo "It will not be echoed."
 # -w must be last so security prompts for the password; -U before it updates in place.
 security add-generic-password -a "$ACCOUNT" -s "$SERVICE" -U -w
 

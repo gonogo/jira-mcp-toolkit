@@ -3,10 +3,13 @@ $ErrorActionPreference = "Stop"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b" }
-$DefaultUrl = "https://eaflood.atlassian.net"
+$DefaultSiteUrl = "https://eaflood.atlassian.net"
 $DefaultFilter = "SUB"
 $ReadonlyTools = "jira_search,jira_get_issue"
 $WriteTools = "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+# Classic scopes for Create API token with scopes (id.atlassian.com).
+$ReadonlyScopes = "read:jira-work"
+$WriteScopes = "read:jira-work, write:jira-work, read:jira-user"
 $TotalSteps = 7
 
 # --- TUI helpers (zero deps) ---
@@ -148,8 +151,29 @@ function Read-MenuMulti([string]$Prompt, [int[]]$Defaults, [string[]]$Labels) {
     }
 }
 
+function Resolve-CloudId([string]$SiteUrl) {
+    $tenantUrl = "{0}/_edge/tenant_info" -f $SiteUrl.TrimEnd('/')
+    Write-Info "Looking up Cloud ID from $tenantUrl…"
+    try {
+        $info = Invoke-RestMethod -Uri $tenantUrl -Method Get -TimeoutSec 20
+    } catch {
+        Write-Err "Could not reach $tenantUrl."
+        Write-Err "Check the site URL, or paste the Cloud ID from that page in a browser."
+        return $null
+    }
+    $cloudId = $null
+    if ($info.cloudId) { $cloudId = [string]$info.cloudId }
+    elseif ($info.cloud_id) { $cloudId = [string]$info.cloud_id }
+    if ([string]::IsNullOrWhiteSpace($cloudId)) {
+        Write-Err "Could not parse cloudId from tenant_info response."
+        return $null
+    }
+    return $cloudId
+}
+
 function Show-Summary(
-    [string]$Url,
+    [string]$ApiUrl,
+    [string]$SiteUrl,
     [string]$Email,
     [string]$Filter,
     [string]$Profiles,
@@ -160,7 +184,8 @@ function Show-Summary(
     Write-Color "┌──────────────────────────────────────────────┐" Green
     Write-Color "│  Setup complete                              │" Green
     Write-Color "└──────────────────────────────────────────────┘" Green
-    Write-Color "  Jira URL     " DarkGray -NoNewline; Write-Host $Url
+    Write-Color "  API URL      " DarkGray -NoNewline; Write-Host $ApiUrl
+    Write-Color "  Site URL     " DarkGray -NoNewline; Write-Host $SiteUrl
     Write-Color "  Email        " DarkGray -NoNewline; Write-Host $Email
     Write-Color "  Projects     " DarkGray -NoNewline; Write-Host $Filter
     Write-Color "  Profile(s)   " DarkGray -NoNewline; Write-Host $Profiles
@@ -198,7 +223,24 @@ Write-Ok "Image ready"
 Show-Step 2 "Jira identity"
 Write-Host "Jira site URL — the address in your browser when using Jira"
 Write-Host "(e.g. https://yourcompany.atlassian.net)."
-$JiraUrl = Read-Ask "Jira site URL" $DefaultUrl
+Write-Host "Scoped API tokens need the Atlassian gateway URL, so setup looks up"
+Write-Host "your Cloud ID from this site and stores that gateway URL in config."
+$JiraSiteUrl = (Read-Ask "Jira site URL" $DefaultSiteUrl).TrimEnd('/')
+$CloudId = Resolve-CloudId $JiraSiteUrl
+if ([string]::IsNullOrWhiteSpace($CloudId)) {
+    Write-Host ""
+    Write-Warn "Automatic Cloud ID lookup failed."
+    Write-Host "Open $JiraSiteUrl/_edge/tenant_info in a browser and paste the"
+    Write-Host "cloudId value (a UUID)."
+    while ($true) {
+        $CloudId = (Read-Ask "Cloud ID").Trim()
+        if (-not [string]::IsNullOrWhiteSpace($CloudId)) { break }
+        Write-Warn "Cloud ID is required for scoped tokens."
+    }
+}
+$JiraUrl = "https://api.atlassian.com/ex/jira/$CloudId"
+Write-Ok "Cloud ID: $CloudId"
+Write-Ok "API URL:  $JiraUrl"
 Write-Host ""
 Write-Host "Jira email — the Atlassian account that owns the API token."
 Write-Host "Required; there is no default."
@@ -213,32 +255,8 @@ Write-Host "access (the ticket prefix, e.g. SUB in SUB-123)."
 $JiraProjectsFilter = Read-Ask "Jira projects filter" $DefaultFilter
 Write-Ok "Identity set"
 
-# --- 3. Token ---
-Show-Step 3 "API token (Credential Manager)"
-if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
-    Write-Info "Installing CredentialManager module for CurrentUser..."
-    Install-Module -Name CredentialManager -Scope CurrentUser -Force
-}
-Import-Module CredentialManager
-
-$existing = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
-if ($existing) {
-    Write-Info "A Jira API token is already stored in Credential Manager as jira-mcp-token."
-    if (Read-Confirm "Replace the existing credential?" "N") {
-        & (Join-Path $Root "scripts\windows\store-token.ps1")
-        Write-Ok "Token updated in Credential Manager"
-    } else {
-        Write-Ok "Keeping existing credential"
-    }
-} else {
-    Write-Info "Next you'll paste your Jira API token. It is stored only in Credential"
-    Write-Info "Manager (not in config files). Enter it as the password when prompted."
-    & (Join-Path $Root "scripts\windows\store-token.ps1")
-    Write-Ok "Token stored in Credential Manager"
-}
-
-# --- 4. Profile ---
-Show-Step 4 "Tool profile"
+# --- 3. Profile ---
+Show-Step 3 "Tool profile"
 $profileChoice = Read-MenuOne `
     "Which Jira actions may the assistant use? (Enter keeps readonly)" `
     1 `
@@ -258,6 +276,43 @@ $profileSummary = @()
 if ($installReadonly) { $profileSummary += "jira-readonly" }
 if ($installWrite) { $profileSummary += "jira" }
 Write-Ok ("Profile: {0}" -f ($profileSummary -join " "))
+
+# --- 4. Token ---
+Show-Step 4 "Scoped API token (Credential Manager)"
+Write-Host "Create an API token with scopes at:"
+Write-Host "  https://id.atlassian.com/manage-profile/security/api-tokens"
+Write-Host "Choose Create API token with scopes, app Jira, then:"
+if ($installWrite) {
+    Write-Host "  Classic scopes: $WriteScopes"
+    Write-Host "  (covers search/read plus create, update, comment, transition)"
+} else {
+    Write-Host "  Classic scopes: $ReadonlyScopes"
+    Write-Host "  (enough for search + get issue; add write:jira-work + read:jira-user later if you enable writes)"
+}
+Write-Host "Prefer a short expiry. Do not grant delete or admin scopes."
+Write-Host ("Details: {0}" -f (Join-Path $Root "docs\guide.md#scoped-api-tokens"))
+Write-Host ""
+if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
+    Write-Info "Installing CredentialManager module for CurrentUser..."
+    Install-Module -Name CredentialManager -Scope CurrentUser -Force
+}
+Import-Module CredentialManager
+
+$existing = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
+if ($existing) {
+    Write-Info "A Jira API token is already stored in Credential Manager as jira-mcp-token."
+    if (Read-Confirm "Replace the existing credential?" "N") {
+        & (Join-Path $Root "scripts\windows\store-token.ps1")
+        Write-Ok "Token updated in Credential Manager"
+    } else {
+        Write-Ok "Keeping existing credential"
+    }
+} else {
+    Write-Info "Next you'll paste your scoped Jira API token. It is stored only in"
+    Write-Info "Credential Manager (not in config files). Enter it as the password when prompted."
+    & (Join-Path $Root "scripts\windows\store-token.ps1")
+    Write-Ok "Token stored in Credential Manager"
+}
 
 # --- 5. Agents ---
 Show-Step 5 "Agents"
@@ -386,7 +441,8 @@ if (Read-Confirm "Install/configure Kontext CLI?" "Y") {
 }
 
 Show-Summary `
-    -Url $JiraUrl `
+    -ApiUrl $JiraUrl `
+    -SiteUrl $JiraSiteUrl `
     -Email $JiraUsername `
     -Filter $JiraProjectsFilter `
     -Profiles ($profileSummary -join " ") `

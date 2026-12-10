@@ -4,10 +4,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
-DEFAULT_URL="https://eaflood.atlassian.net"
+DEFAULT_SITE_URL="https://eaflood.atlassian.net"
 DEFAULT_FILTER="SUB"
 READONLY_TOOLS="jira_search,jira_get_issue"
 WRITE_TOOLS="jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+# Classic scopes for Create API token with scopes (id.atlassian.com).
+READONLY_SCOPES="read:jira-work"
+WRITE_SCOPES="read:jira-work, write:jira-work, read:jira-user"
 TOTAL_STEPS=7
 
 # --- TUI helpers (zero deps) ---
@@ -176,13 +179,46 @@ menu_multi() {
   done
 }
 
+resolve_cloud_id() {
+  # resolve_cloud_id "https://site.atlassian.net" -> sets CLOUD_ID
+  local site="$1"
+  local tenant_url="${site%/}/_edge/tenant_info"
+  local body cloud_id
+  info "Looking up Cloud ID from ${tenant_url}…"
+  if ! body="$(curl --silent --show-error --fail --max-time 20 "$tenant_url" 2>/dev/null)"; then
+    err "Could not reach ${tenant_url}."
+    err "Check the site URL, or paste the Cloud ID from that page in a browser."
+    return 1
+  fi
+  cloud_id="$(
+    printf '%s' "$body" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+cid = data.get("cloudId") or data.get("cloud_id") or ""
+if not cid:
+    sys.exit(1)
+print(cid)
+' 2>/dev/null
+  )" || true
+  if [[ -z "$cloud_id" ]]; then
+    err "Could not parse cloudId from tenant_info response."
+    return 1
+  fi
+  CLOUD_ID="$cloud_id"
+  return 0
+}
+
 summary_panel() {
-  local url="$1" email="$2" filter="$3" profiles="$4" agents="$5" kontext="$6"
+  local api_url="$1" site_url="$2" email="$3" filter="$4" profiles="$5" agents="$6" kontext="$7"
   echo
   echo "${C_BOLD}${C_GREEN}┌──────────────────────────────────────────────┐${C_RESET}"
   echo "${C_BOLD}${C_GREEN}│  Setup complete                              │${C_RESET}"
   echo "${C_BOLD}${C_GREEN}└──────────────────────────────────────────────┘${C_RESET}"
-  echo "  ${C_DIM}Jira URL${C_RESET}     $url"
+  echo "  ${C_DIM}API URL${C_RESET}      $api_url"
+  echo "  ${C_DIM}Site URL${C_RESET}     $site_url"
   echo "  ${C_DIM}Email${C_RESET}        $email"
   echo "  ${C_DIM}Projects${C_RESET}     $filter"
   echo "  ${C_DIM}Profile(s)${C_RESET}   $profiles"
@@ -218,8 +254,28 @@ ok "Image ready"
 step 2 "Jira identity"
 echo "Jira site URL — the address in your browser when using Jira"
 echo "(e.g. https://yourcompany.atlassian.net)."
-ask "Jira site URL" "$DEFAULT_URL"
-JIRA_URL="$REPLY"
+echo "Scoped API tokens need the Atlassian gateway URL, so setup looks up"
+echo "your Cloud ID from this site and stores that gateway URL in config."
+ask "Jira site URL" "$DEFAULT_SITE_URL"
+JIRA_SITE_URL="${REPLY%/}"
+CLOUD_ID=""
+if ! resolve_cloud_id "$JIRA_SITE_URL"; then
+  echo
+  warn "Automatic Cloud ID lookup failed."
+  echo "Open ${JIRA_SITE_URL}/_edge/tenant_info in a browser and paste the"
+  echo "cloudId value (a UUID)."
+  while true; do
+    ask "Cloud ID"
+    CLOUD_ID="${REPLY//[[:space:]]/}"
+    if [[ -n "$CLOUD_ID" ]]; then
+      break
+    fi
+    warn "Cloud ID is required for scoped tokens."
+  done
+fi
+JIRA_URL="https://api.atlassian.com/ex/jira/${CLOUD_ID}"
+ok "Cloud ID: $CLOUD_ID"
+ok "API URL:  $JIRA_URL"
 echo
 echo "Jira email — the Atlassian account that owns the API token."
 echo "Required; there is no default."
@@ -238,25 +294,8 @@ ask "Jira projects filter" "$DEFAULT_FILTER"
 JIRA_PROJECTS_FILTER="$REPLY"
 ok "Identity set"
 
-# --- 3. Token ---
-step 3 "API token (Keychain)"
-if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2>&1; then
-  info "A Jira API token is already stored in Keychain as jira-mcp-token."
-  if confirm "Replace the existing Keychain token?" N; then
-    bash "$ROOT/scripts/macos/store-token.sh"
-    ok "Token updated in Keychain"
-  else
-    ok "Keeping existing Keychain token"
-  fi
-else
-  info "Next you'll paste your Jira API token. It is stored only in Keychain"
-  info "(not in config files). The characters are hidden as you type."
-  bash "$ROOT/scripts/macos/store-token.sh"
-  ok "Token stored in Keychain"
-fi
-
-# --- 4. Profile ---
-step 4 "Tool profile"
+# --- 3. Profile ---
+step 3 "Tool profile"
 menu_one "Which Jira actions may the assistant use? (Enter keeps readonly)" 1 \
   "jira-readonly — search + get issue only (recommended)" \
   "jira — adds create / update / comment / transition" \
@@ -272,6 +311,36 @@ PROFILE_SUMMARY=()
 (( INSTALL_READONLY )) && PROFILE_SUMMARY+=("jira-readonly")
 (( INSTALL_WRITE )) && PROFILE_SUMMARY+=("jira")
 ok "Profile: ${PROFILE_SUMMARY[*]}"
+
+# --- 4. Token ---
+step 4 "Scoped API token (Keychain)"
+echo "Create an API token with scopes at:"
+echo "  ${C_BOLD}https://id.atlassian.com/manage-profile/security/api-tokens${C_RESET}"
+echo "Choose ${C_BOLD}Create API token with scopes${C_RESET}, app ${C_BOLD}Jira${C_RESET}, then:"
+if (( INSTALL_WRITE )); then
+  echo "  Classic scopes: ${C_BOLD}${WRITE_SCOPES}${C_RESET}"
+  echo "  (covers search/read plus create, update, comment, transition)"
+else
+  echo "  Classic scopes: ${C_BOLD}${READONLY_SCOPES}${C_RESET}"
+  echo "  (enough for search + get issue; add write:jira-work + read:jira-user later if you enable writes)"
+fi
+echo "Prefer a short expiry. Do not grant delete or admin scopes."
+echo "Details: $ROOT/docs/guide.md#scoped-api-tokens"
+echo
+if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2>&1; then
+  info "A Jira API token is already stored in Keychain as jira-mcp-token."
+  if confirm "Replace the existing Keychain token?" N; then
+    bash "$ROOT/scripts/macos/store-token.sh"
+    ok "Token updated in Keychain"
+  else
+    ok "Keeping existing Keychain token"
+  fi
+else
+  info "Next you'll paste your scoped Jira API token. It is stored only in"
+  info "Keychain (not in config files). The characters are hidden as you type."
+  bash "$ROOT/scripts/macos/store-token.sh"
+  ok "Token stored in Keychain"
+fi
 
 # --- 5. Agents ---
 step 5 "Agents"
@@ -393,6 +462,7 @@ fi
 
 summary_panel \
   "$JIRA_URL" \
+  "$JIRA_SITE_URL" \
   "$JIRA_USERNAME" \
   "$JIRA_PROJECTS_FILTER" \
   "${PROFILE_SUMMARY[*]}" \
