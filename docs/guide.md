@@ -65,8 +65,8 @@ Use **classic** scopes:
 
 | Profile you install | Classic scopes | What they allow |
 |---|---|---|
-| `jira-readonly` (default) | `read:jira-work` | Search issues and open issue details (`jira_search`, `jira_get_issue`) |
-| `jira` (writes) or **both** | `read:jira-work`, `write:jira-work`, `read:jira-user` | Above, plus create/update issues, comments, and transitions; `read:jira-user` helps with assignee/user fields |
+| `jira-readonly` (default) | `read:jira-work`, `read:jira-user` | Search/get issues; `read:jira-user` is required for `/myself` auth checks (setup + MCP) |
+| `jira` (writes) or **both** | `read:jira-work`, `write:jira-work`, `read:jira-user` | Above, plus create/update issues, comments, and transitions |
 
 Do **not** add delete or admin scopes. This repo's allowlist never exposes delete tools, and a narrower token still limits damage if the token leaks.
 
@@ -243,6 +243,7 @@ kontext doctor
 |---|---|
 | The assistant has no Jira tools | Fully quit and restart the AI app. Then open its config file (see the table above) and check that the profile you expected is there. |
 | `401 Unauthorized` / auth failures with a fresh token | Almost always a **scoped token + wrong URL**. `JIRA_URL` must be `https://api.atlassian.com/ex/jira/<cloudId>`, not `https://….atlassian.net`. Re-run setup so it resolves the Cloud ID and passes the `/myself` check, or fix `JIRA_URL` in the agent config and restart the app. Also confirm you created **Create API token with scopes** (not an unscoped token) and included the scopes for your profile. |
+| `Unauthorized; scope does not match` | Token is valid but missing a scope for that call. For setup/`/myself` include classic `read:jira-user` as well as `read:jira-work`. Recreate the token, **replace** the Keychain/Credential Manager entry (a one-off curl does not update the store), re-run setup. |
 | `outside the configured JIRA_PROJECTS_FILTER or could not be verified` | Often a **disguised auth failure** (401), not a wrong projects filter. Confirm both `jira` and `jira-readonly` use the same gateway `JIRA_URL`, re-run setup so the credential check passes, then restart the agent. |
 | `jira` and `jira-readonly` disagree on `JIRA_URL` | One profile was updated without the other. Re-run setup (sibling sync fixes shared env) or align both to `https://api.atlassian.com/ex/jira/<cloudId>`. |
 | Empty results or permission errors on search/get | The token may be missing `read:jira-work`, or your Atlassian user lacks Browse Projects on that project. Check scopes and the projects filter. |

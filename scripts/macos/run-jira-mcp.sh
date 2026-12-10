@@ -18,6 +18,9 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 token="$(security find-generic-password -a "$ACCOUNT" -s "$SERVICE" -w 2>/dev/null || true)"
+# Trim whitespace/newlines — a trailing newline in Keychain breaks Basic auth.
+token="${token#"${token%%[![:space:]]*}"}"
+token="${token%"${token##*[![:space:]]}"}"
 if [[ -z "$token" ]]; then
   echo "hardened-jira-mcp: no Keychain item '${SERVICE}' for account '${ACCOUNT}'." >&2
   echo "Run scripts/macos/setup.sh (or scripts/macos/store-token.sh) first." >&2

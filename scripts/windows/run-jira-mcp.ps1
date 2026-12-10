@@ -27,7 +27,7 @@ if (-not $stored) {
 }
 
 try {
-    $env:JIRA_API_TOKEN = $stored.GetNetworkCredential().Password
+    $env:JIRA_API_TOKEN = $stored.GetNetworkCredential().Password.Trim()
     & docker run --rm -i `
         --read-only `
         --tmpfs /tmp `

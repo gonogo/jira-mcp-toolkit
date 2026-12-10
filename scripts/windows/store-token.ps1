@@ -9,7 +9,22 @@ if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
 }
 Import-Module CredentialManager
 
-$cred = Get-Credential -UserName "jira-mcp" -Message "Paste your scoped Jira API token (from id.atlassian.com) as the password"
+Write-Host "Paste your scoped Jira API token (from id.atlassian.com). Input is hidden."
+$secure = Read-Host -AsSecureString "Scoped API token"
+# Trim whitespace/newlines that break Basic auth (common paste footgun).
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+}
+$plain = $plain.Trim()
+if ([string]::IsNullOrWhiteSpace($plain)) {
+    throw "Token was empty."
+}
+$secureTrimmed = ConvertTo-SecureString $plain -AsPlainText -Force
+$plain = $null
+$cred = New-Object System.Management.Automation.PSCredential ("jira-mcp", $secureTrimmed)
 New-StoredCredential -Target $Target -Credentials $cred -Persist LocalMachine | Out-Null
 
 Write-Host "Stored credential target '$Target'."

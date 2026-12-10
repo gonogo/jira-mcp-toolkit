@@ -8,7 +8,8 @@ $DefaultFilter = "SUB"
 $ReadonlyTools = "jira_search,jira_get_issue"
 $WriteTools = "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
 # Classic scopes for Create API token with scopes (id.atlassian.com).
-$ReadonlyScopes = "read:jira-work"
+# /myself (setup verify + MCP startup) needs read:jira-user; search/get need read:jira-work.
+$ReadonlyScopes = "read:jira-work, read:jira-user"
 $WriteScopes = "read:jira-work, write:jira-work, read:jira-user"
 $TotalSteps = 7
 
@@ -196,13 +197,14 @@ function Test-JiraAuth {
         Write-Err "No Credential Manager target jira-mcp-token."
         return $false
     }
-    $token = $cred.GetNetworkCredential().Password
+    $token = ($cred.GetNetworkCredential().Password).Trim()
     if ([string]::IsNullOrWhiteSpace($token)) {
         Write-Err "Credential Manager target jira-mcp-token is empty."
         return $false
     }
 
     Write-Info "Checking credentials against $JiraUrl/rest/api/3/myself…"
+    Write-Info ("Using stored token (len {0}) with email {1}" -f $token.Length, $JiraUsername)
     $pair = "{0}:{1}" -f $JiraUsername, $token
     $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair))
     $headers = @{
@@ -223,9 +225,30 @@ function Test-JiraAuth {
         return $true
     } catch {
         $ex = $_.Exception
-        if ($ex.Response -and $ex.Response.StatusCode) {
-            $script:VerifyHttp = [int]$ex.Response.StatusCode
+        $detail = $null
+        if ($ex.Response) {
+            try {
+                $script:VerifyHttp = [int]$ex.Response.StatusCode
+            } catch {}
+            try {
+                $reader = New-Object System.IO.StreamReader($ex.Response.GetResponseStream())
+                $raw = $reader.ReadToEnd()
+                $reader.Close()
+                $obj = $raw | ConvertFrom-Json
+                if ($obj.message) { $detail = [string]$obj.message }
+            } catch {}
+        }
+        if ($script:VerifyHttp -eq 401 -or $script:VerifyHttp -eq 403) {
             Write-Err ("Jira returned HTTP {0} (authentication/authorization failed)." -f $script:VerifyHttp)
+            if ($detail) {
+                Write-Err "Jira said: $detail"
+                if ($detail -like "*scope does not match*") {
+                    Write-Err "Token authenticated but is missing a required scope — include $ReadonlyScopes."
+                }
+            }
+        } elseif ($script:VerifyHttp -gt 0) {
+            Write-Err ("Jira returned HTTP {0}." -f $script:VerifyHttp)
+            if ($detail) { Write-Err "Jira said: $detail" }
         } else {
             $script:VerifyHttp = 0
             Write-Err "Could not reach $JiraUrl (network or TLS error)."
@@ -350,10 +373,13 @@ if ($installWrite) {
     Write-Host "  (covers search/read plus create, update, comment, transition)"
 } else {
     Write-Host "  Classic scopes: $ReadonlyScopes"
-    Write-Host "  (enough for search + get issue; add write:jira-work + read:jira-user later if you enable writes)"
+    Write-Host "  (read:jira-user is required for auth checks; add write:jira-work later for writes)"
 }
 Write-Host "Prefer a short expiry. Do not grant delete or admin scopes."
 Write-Host ("Details: {0}" -f (Join-Path $Root "docs\guide.md#scoped-api-tokens"))
+Write-Host ""
+Write-Host "Important: setup verifies the token stored in Credential Manager, not a token"
+Write-Host "you only pasted into a one-off curl. If curl worked but the store is stale, replace it."
 Write-Host ""
 if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
     Write-Info "Installing CredentialManager module for CurrentUser..."
@@ -364,7 +390,7 @@ Import-Module CredentialManager
 $existing = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
 if ($existing) {
     Write-Info "A Jira API token is already stored in Credential Manager as jira-mcp-token."
-    if (Read-Confirm "Replace the existing credential?" "N") {
+    if (Read-Confirm "Replace the existing credential?" "Y") {
         & (Join-Path $Root "scripts\windows\store-token.ps1")
         Write-Ok "Token updated in Credential Manager"
     } else {
@@ -382,6 +408,7 @@ while ($true) {
     if (Test-JiraAuth) { break }
     if ($script:VerifyHttp -eq 401 -or $script:VerifyHttp -eq 403) {
         Show-ScopedTokenReminder
+        Write-Warn "A successful one-off curl does not update Credential Manager — paste the working token now."
         if (-not (Read-Confirm "Store a new scoped token in Credential Manager and retry?" "Y")) {
             Write-Err "Setup stopped: Jira credentials were not verified."
             throw "Jira credentials were not verified."

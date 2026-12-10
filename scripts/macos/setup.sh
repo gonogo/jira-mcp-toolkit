@@ -9,7 +9,8 @@ DEFAULT_FILTER="SUB"
 READONLY_TOOLS="jira_search,jira_get_issue"
 WRITE_TOOLS="jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
 # Classic scopes for Create API token with scopes (id.atlassian.com).
-READONLY_SCOPES="read:jira-work"
+# /myself (setup verify + MCP startup) needs read:jira-user; search/get need read:jira-work.
+READONLY_SCOPES="read:jira-work, read:jira-user"
 WRITE_SCOPES="read:jira-work, write:jira-work, read:jira-user"
 TOTAL_STEPS=7
 
@@ -231,18 +232,22 @@ remind_scoped_token() {
 # verify_jira_auth -> 0 on success; prints account display name via ok()
 # Sets VERIFY_HTTP to the status code (or 000 on transport failure).
 verify_jira_auth() {
-  local token http body display
+  local token http body display detail
   VERIFY_HTTP="000"
   if ! token="$(security find-generic-password -a "$USER" -s "jira-mcp-token" -w 2>/dev/null)"; then
     err "No Keychain item jira-mcp-token."
     return 1
   fi
+  # Trim whitespace/newlines — a trailing newline in Keychain is a common paste footgun.
+  token="${token#"${token%%[![:space:]]*}"}"
+  token="${token%"${token##*[![:space:]]}"}"
   if [[ -z "$token" ]]; then
     err "Keychain item jira-mcp-token is empty."
     return 1
   fi
 
   info "Checking credentials against ${JIRA_URL}/rest/api/3/myself…"
+  info "Using Keychain token (len ${#token}) with email ${JIRA_USERNAME}"
   body="$(mktemp)"
   http="$(
     curl --silent --show-error --max-time 20 \
@@ -271,12 +276,37 @@ print(name)
     return 0
   fi
 
+  detail="$(
+    python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+msg = d.get("message") or ""
+errs = d.get("errorMessages") or []
+if isinstance(errs, list) and errs:
+    msg = (msg + " — " if msg else "") + "; ".join(str(x) for x in errs)
+if msg:
+    print(msg)
+' "$body" 2>/dev/null
+  )" || detail=""
+
   if [[ "$http" == "401" || "$http" == "403" ]]; then
     err "Jira returned HTTP ${http} (authentication/authorization failed)."
+    if [[ -n "$detail" ]]; then
+      err "Jira said: ${detail}"
+    fi
+    if [[ "$detail" == *"scope does not match"* ]]; then
+      err "Token authenticated but is missing a required scope — include ${READONLY_SCOPES}."
+    fi
   elif [[ "$http" == "000" ]]; then
     err "Could not reach ${JIRA_URL} (network or TLS error)."
   else
     err "Jira returned HTTP ${http} for /myself."
+    if [[ -n "$detail" ]]; then
+      err "Jira said: ${detail}"
+    fi
   fi
   rm -f "$body"
   return 1
@@ -393,14 +423,17 @@ if (( INSTALL_WRITE )); then
   echo "  (covers search/read plus create, update, comment, transition)"
 else
   echo "  Classic scopes: ${C_BOLD}${READONLY_SCOPES}${C_RESET}"
-  echo "  (enough for search + get issue; add write:jira-work + read:jira-user later if you enable writes)"
+  echo "  (read:jira-user is required for auth checks; add write:jira-work later for writes)"
 fi
 echo "Prefer a short expiry. Do not grant delete or admin scopes."
 echo "Details: $ROOT/docs/guide.md#scoped-api-tokens"
 echo
+echo "Important: setup verifies the token ${C_BOLD}stored in Keychain${C_RESET}, not a token"
+echo "you only pasted into a one-off curl. If curl worked but Keychain is stale, replace it."
+echo
 if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2>&1; then
   info "A Jira API token is already stored in Keychain as jira-mcp-token."
-  if confirm "Replace the existing Keychain token?" N; then
+  if confirm "Replace the existing Keychain token?" Y; then
     bash "$ROOT/scripts/macos/store-token.sh"
     ok "Token updated in Keychain"
   else
@@ -420,6 +453,7 @@ while true; do
   fi
   if [[ "${VERIFY_HTTP:-}" == "401" || "${VERIFY_HTTP:-}" == "403" ]]; then
     remind_scoped_token
+    warn "A successful one-off curl does not update Keychain — paste the working token now."
     if ! confirm "Store a new scoped token in Keychain and retry?" Y; then
       err "Setup stopped: Jira credentials were not verified."
       exit 1
