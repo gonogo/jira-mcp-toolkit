@@ -26,7 +26,7 @@ Run these from the **repo root** (wherever you cloned this repo — not a fixed 
 
 The setup script downloads the pinned Jira MCP Docker image, saves your token in the OS key store as `jira-mcp-token`, asks which agent(s) and which tool profile you want, updates each agent’s config (with a timestamped backup), and offers to install Kontext.
 
-Pinned image: `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`
+Pinned image: `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` — see [Why this pinned Docker image](docs/guide.md#why-this-pinned-docker-image) for why that version/digest and how to bump it safely.
 
 ## Defaults
 
@@ -51,7 +51,7 @@ docs/guide.md              Plain-English guide
 
 ## Docs
 
-See **[docs/guide.md](docs/guide.md)** for choosing agents, starting readonly, turning on writes later, using Kontext (observe then enforce), and fixing common problems.
+See **[docs/guide.md](docs/guide.md)** for choosing agents, starting readonly, turning on writes later, using Kontext (observe then enforce), why the Docker image is pinned, and fixing common problems.
 
 ## Safety model (short)
 
