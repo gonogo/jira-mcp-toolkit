@@ -1,0 +1,62 @@
+# Docker MCP Toolkit server entry for hardened-jira-mcp.
+# Install copy: ~/.docker/mcp/catalogs/jira-mcp-atlassian.yaml
+# Add to a profile: docker mcp profile server add <id> --server file://jira-mcp-atlassian.yaml
+#
+# Pin both tag and digest. Bump via docs/guide.md (image bump procedure).
+name: jira-mcp-atlassian
+title: Hardened Jira MCP (sooperset)
+type: server
+description: >-
+  Pinned sooperset/mcp-atlassian with tool allowlisting via ENABLED_TOOLS.
+  Secrets are injected by Docker MCP Gateway; never place tokens in mcp.json.
+image: ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b
+allowHosts:
+  - api.atlassian.com:443
+secrets:
+  - name: jira-mcp-atlassian.api_token
+    env: JIRA_API_TOKEN
+    example: your_atlassian_api_token
+config:
+  - name: jira-mcp-atlassian
+    description: Jira connection and tool allowlist
+    type: object
+    properties:
+      jira_url:
+        type: string
+        description: Atlassian API gateway URL (https://api.atlassian.com/ex/jira/<cloudId>)
+      jira_username:
+        type: string
+        description: Atlassian account email (Basic auth username)
+      projects_filter:
+        type: string
+        description: Comma-separated Jira project keys
+        default: SUB
+      enabled_tools:
+        type: string
+        description: Comma-separated MCP tool names to enable
+    required:
+      - jira_url
+      - jira_username
+      - enabled_tools
+env:
+  - name: JIRA_URL
+    value: "{{jira-mcp-atlassian.jira_url}}"
+  - name: JIRA_USERNAME
+    value: "{{jira-mcp-atlassian.jira_username}}"
+  - name: JIRA_PROJECTS_FILTER
+    value: "{{jira-mcp-atlassian.projects_filter}}"
+  - name: ENABLED_TOOLS
+    value: "{{jira-mcp-atlassian.enabled_tools}}"
+tools:
+  - name: jira_search
+    description: Search Jira issues with JQL
+  - name: jira_get_issue
+    description: Get a Jira issue by key
+  - name: jira_create_issue
+    description: Create a Jira issue
+  - name: jira_update_issue
+    description: Update a Jira issue
+  - name: jira_add_comment
+    description: Add a comment to a Jira issue
+  - name: jira_transition_issue
+    description: Transition a Jira issue workflow status

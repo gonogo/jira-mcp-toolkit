@@ -1,0 +1,6 @@
+{
+  "jira-readonly": {
+    "command": "docker",
+    "args": ["mcp", "gateway", "run", "--profile", "jira_readonly"]
+  }
+}

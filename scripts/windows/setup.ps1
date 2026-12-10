@@ -1,4 +1,4 @@
-# Interactive setup for hardened-jira-mcp on Windows.
+# Interactive setup for hardened-jira-mcp on Windows (Docker MCP Toolkit).
 $ErrorActionPreference = "Stop"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -7,30 +7,23 @@ $DefaultSiteUrl = "https://eaflood.atlassian.net"
 $DefaultFilter = "SUB"
 $ReadonlyTools = "jira_search,jira_get_issue"
 $WriteTools = "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
-# Classic scopes for Create API token with scopes (id.atlassian.com).
-# /myself (setup verify + MCP startup) needs read:jira-user; search/get need read:jira-work.
 $ReadonlyScopes = "read:jira-work, read:jira-user"
 $WriteScopes = "read:jira-work, write:jira-work, read:jira-user"
+$SecretName = if ($env:JIRA_MCP_SECRET_NAME) { $env:JIRA_MCP_SECRET_NAME } else { "jira-mcp-atlassian.api_token" }
+$LegacyCredTarget = if ($env:JIRA_CREDENTIAL_TARGET) { $env:JIRA_CREDENTIAL_TARGET } else { "jira-mcp-token" }
 $TotalSteps = 7
 
-# --- TUI helpers (zero deps) ---
 $UseColor = $true
 if ($env:NO_COLOR) { $UseColor = $false }
 if (-not [Environment]::UserInteractive) { $UseColor = $false }
 
 function Write-Color([string]$Text, [ConsoleColor]$Color = [ConsoleColor]::Gray, [switch]$NoNewline) {
     if ($UseColor) {
-        if ($NoNewline) {
-            Write-Host $Text -ForegroundColor $Color -NoNewline
-        } else {
-            Write-Host $Text -ForegroundColor $Color
-        }
+        if ($NoNewline) { Write-Host $Text -ForegroundColor $Color -NoNewline }
+        else { Write-Host $Text -ForegroundColor $Color }
     } else {
-        if ($NoNewline) {
-            Write-Host $Text -NoNewline
-        } else {
-            Write-Host $Text
-        }
+        if ($NoNewline) { Write-Host $Text -NoNewline }
+        else { Write-Host $Text }
     }
 }
 
@@ -51,32 +44,15 @@ function Show-Step([int]$N, [string]$Title) {
     Write-Color ("-" * 44) DarkGray
 }
 
-function Write-Ok([string]$Message) {
-    Write-Color "✓ " Green -NoNewline
-    Write-Host $Message
-}
-
-function Write-Info([string]$Message) {
-    Write-Color "→ " Cyan -NoNewline
-    Write-Host $Message
-}
-
-function Write-Warn([string]$Message) {
-    Write-Color "! " Yellow -NoNewline
-    Write-Host $Message
-}
-
-function Write-Err([string]$Message) {
-    Write-Color "✗ " Red -NoNewline
-    Write-Host $Message
-}
+function Write-Ok([string]$Message) { Write-Color "✓ " Green -NoNewline; Write-Host $Message }
+function Write-Info([string]$Message) { Write-Color "→ " Cyan -NoNewline; Write-Host $Message }
+function Write-Warn([string]$Message) { Write-Color "! " Yellow -NoNewline; Write-Host $Message }
+function Write-Err([string]$Message) { Write-Color "✗ " Red -NoNewline; Write-Host $Message }
 
 function Read-Ask([string]$Prompt, [string]$Default = "") {
     $hint = if ($Default) { " [$Default]" } else { "" }
     $reply = Read-Host "${Prompt}${hint}"
-    if ([string]::IsNullOrWhiteSpace($reply) -and $Default) {
-        return $Default
-    }
+    if ([string]::IsNullOrWhiteSpace($reply) -and $Default) { return $Default }
     return $reply
 }
 
@@ -105,14 +81,10 @@ function Read-MenuOne([string]$Prompt, [int]$Default, [string[]]$Labels) {
 function Read-MenuMulti([string]$Prompt, [int[]]$Defaults, [string[]]$Labels) {
     $selected = @($false) * $Labels.Count
     foreach ($d in $Defaults) {
-        if ($d -ge 1 -and $d -le $Labels.Count) {
-            $selected[$d - 1] = $true
-        }
+        if ($d -ge 1 -and $d -le $Labels.Count) { $selected[$d - 1] = $true }
     }
-
     Write-Host $Prompt
     Write-Color "Toggle with numbers (e.g. 2 or 1,3). Enter when done." DarkGray
-
     while ($true) {
         for ($i = 0; $i -lt $Labels.Count; $i++) {
             if ($selected[$i]) {
@@ -134,7 +106,6 @@ function Read-MenuMulti([string]$Prompt, [int[]]$Defaults, [string[]]$Labels) {
             }
             return ,$picked
         }
-
         $any = $false
         foreach ($tok in ($raw -replace '\s', '' -split ',')) {
             $n = 0
@@ -178,34 +149,82 @@ function Show-ScopedTokenReminder {
     Write-Host "Confirm all of:"
     Write-Host "  • Token from Create API token with scopes (not an unscoped token)"
     Write-Host "  • App Jira; classic scopes for this profile:"
-    if ($installWrite) {
-        Write-Host "      $WriteScopes"
-    } else {
-        Write-Host "      $ReadonlyScopes"
-    }
+    if ($installWrite) { Write-Host "      $WriteScopes" }
+    else { Write-Host "      $ReadonlyScopes" }
     Write-Host "  • Email matches the Atlassian account that owns the token"
     Write-Host "  • API URL is the gateway (setup set: $JiraUrl)"
     Write-Host ("Details: {0}" -f (Join-Path $Root "docs\guide.md#scoped-api-tokens"))
     Write-Host ""
 }
 
-# Returns $true on success. Sets script:VerifyHttp to status code (or 0 on transport failure).
-function Test-JiraAuth {
-    $script:VerifyHttp = 0
-    $cred = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
-    if (-not $cred) {
-        Write-Err "No Credential Manager target jira-mcp-token."
-        return $false
-    }
-    $token = ($cred.GetNetworkCredential().Password).Trim()
-    if ([string]::IsNullOrWhiteSpace($token)) {
-        Write-Err "Credential Manager target jira-mcp-token is empty."
-        return $false
-    }
+function Test-DockerMcpSecretExists {
+    $out = & docker mcp secret ls 2>$null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    return (($out -join "`n") -like "*$SecretName*")
+}
 
+function Set-DockerMcpSecret([string]$Token) {
+    # docker mcp secret set fails if the Keychain/credential item already exists.
+    if (Test-DockerMcpSecretExists) {
+        docker mcp secret rm $SecretName | Out-Null
+    }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = "docker"
+    $psi.Arguments = "mcp secret set $SecretName"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.Write($Token)
+    $proc.StandardInput.Close()
+    $stdout = $proc.StandardOutput.ReadToEnd()
+    $stderr = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    if ($proc.ExitCode -ne 0) {
+        if ($stdout) { Write-Host $stdout }
+        if ($stderr) { Write-Host $stderr }
+        throw "docker mcp secret set failed."
+    }
+}
+
+function Read-PromptToken {
+    Write-Host "Paste the scoped token (input is hidden)."
+    $secure = Read-Host -AsSecureString "Scoped API token"
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try {
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    } finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+    $plain = $plain.Trim()
+    if ([string]::IsNullOrWhiteSpace($plain)) {
+        throw "Token was empty."
+    }
+    return $plain
+}
+
+function Get-LegacyCredentialToken {
+    try {
+        if (-not (Get-Module -ListAvailable -Name CredentialManager)) { return $null }
+        Import-Module CredentialManager -ErrorAction Stop
+        $cred = Get-StoredCredential -Target $LegacyCredTarget -ErrorAction SilentlyContinue
+        if (-not $cred) { return $null }
+        return ($cred.GetNetworkCredential().Password).Trim()
+    } catch {
+        return $null
+    }
+}
+
+function Test-JiraAuth([string]$Token) {
+    $script:VerifyHttp = 0
+    if ([string]::IsNullOrWhiteSpace($Token)) {
+        Write-Err "No token available for verification."
+        return $false
+    }
     Write-Info "Checking credentials against $JiraUrl/rest/api/3/myself…"
-    Write-Info ("Using stored token (len {0}) with email {1}" -f $token.Length, $JiraUsername)
-    $pair = "{0}:{1}" -f $JiraUsername, $token
+    Write-Info ("Using provided token (len {0}) with email {1}" -f $Token.Length, $JiraUsername)
+    $pair = "{0}:{1}" -f $JiraUsername, $Token
     $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair))
     $headers = @{
         Authorization = "Basic $basic"
@@ -227,9 +246,7 @@ function Test-JiraAuth {
         $ex = $_.Exception
         $detail = $null
         if ($ex.Response) {
-            try {
-                $script:VerifyHttp = [int]$ex.Response.StatusCode
-            } catch {}
+            try { $script:VerifyHttp = [int]$ex.Response.StatusCode } catch {}
             try {
                 $reader = New-Object System.IO.StreamReader($ex.Response.GetResponseStream())
                 $raw = $reader.ReadToEnd()
@@ -284,22 +301,28 @@ function Show-Summary(
     Write-Host ""
 }
 
-# --- Banner ---
 Show-Banner
 
-# --- 1. Docker ---
-Show-Step 1 "Docker"
+# --- 1. Docker + MCP Toolkit ---
+Show-Step 1 "Docker MCP Toolkit"
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Write-Err "Docker is required. Install Docker Desktop, then re-run this script."
     throw "Docker is required."
 }
-try {
-    docker info | Out-Null
-} catch {
+try { docker info | Out-Null } catch {
     Write-Err "Docker is installed but not running. Start Docker Desktop, then re-run."
     throw "Docker is not running."
 }
 Write-Ok "Docker is available"
+docker mcp version | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Err "docker mcp is unavailable."
+    Write-Err "Enable MCP Toolkit in Docker Desktop (Settings → Beta features / MCP Toolkit),"
+    Write-Err "restart Docker Desktop, then re-run setup."
+    throw "docker mcp unavailable."
+}
+$mcpVer = (& docker mcp version 2>$null | Out-String).Trim()
+Write-Ok "docker mcp $mcpVer"
 Write-Info "Pulling pinned image…"
 Write-Color $Image DarkGray
 docker pull $Image
@@ -310,7 +333,7 @@ Show-Step 2 "Jira identity"
 Write-Host "Jira site URL — the address in your browser when using Jira"
 Write-Host "(e.g. https://yourcompany.atlassian.net)."
 Write-Host "Scoped API tokens need the Atlassian gateway URL, so setup looks up"
-Write-Host "your Cloud ID from this site and stores that gateway URL in config."
+Write-Host "your Cloud ID from this site and stores that gateway URL in the Docker MCP profile."
 $JiraSiteUrl = (Read-Ask "Jira site URL" $DefaultSiteUrl).TrimEnd('/')
 $CloudId = Resolve-CloudId $JiraSiteUrl
 if ([string]::IsNullOrWhiteSpace($CloudId)) {
@@ -364,7 +387,7 @@ if ($installWrite) { $profileSummary += "jira" }
 Write-Ok ("Profile: {0}" -f ($profileSummary -join " "))
 
 # --- 4. Token ---
-Show-Step 4 "Scoped API token (Credential Manager)"
+Show-Step 4 "Scoped API token (Docker MCP secret)"
 Write-Host "Create an API token with scopes at:"
 Write-Host "  https://id.atlassian.com/manage-profile/security/api-tokens"
 Write-Host "Choose Create API token with scopes, app Jira, then:"
@@ -378,50 +401,88 @@ if ($installWrite) {
 Write-Host "Prefer a short expiry. Do not grant delete or admin scopes."
 Write-Host ("Details: {0}" -f (Join-Path $Root "docs\guide.md#scoped-api-tokens"))
 Write-Host ""
-Write-Host "Important: setup verifies the token stored in Credential Manager, not a token"
-Write-Host "you only pasted into a one-off curl. If curl worked but the store is stale, replace it."
+Write-Host "The token is stored as Docker MCP secret $SecretName."
+Write-Host "The MCP gateway injects it into the container — it never appears in mcp.json."
 Write-Host ""
-if (-not (Get-Module -ListAvailable -Name CredentialManager)) {
-    Write-Info "Installing CredentialManager module for CurrentUser..."
-    Install-Module -Name CredentialManager -Scope CurrentUser -Force
-}
-Import-Module CredentialManager
 
-$existing = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
-if ($existing) {
-    Write-Info "A Jira API token is already stored in Credential Manager as jira-mcp-token."
-    if (Read-Confirm "Replace the existing credential?" "Y") {
-        & (Join-Path $Root "scripts\windows\store-token.ps1")
-        Write-Ok "Token updated in Credential Manager"
+$setupToken = $null
+$legacyToken = Get-LegacyCredentialToken
+
+if (Test-DockerMcpSecretExists) {
+    Write-Info "Docker MCP secret '$SecretName' already exists."
+    if (Read-Confirm "Replace the existing Docker MCP secret?" "Y") {
+        $setupToken = Read-PromptToken
+        Set-DockerMcpSecret $setupToken
+        Write-Ok "Token updated in Docker MCP secrets"
     } else {
-        Write-Ok "Keeping existing credential"
+        Write-Ok "Keeping existing Docker MCP secret"
+        if ($legacyToken) {
+            Write-Info "Using legacy Credential Manager token only to re-verify /myself (not written to config)."
+            $setupToken = $legacyToken
+        } else {
+            Write-Warn "Cannot re-read Docker MCP secrets for /myself. Paste the token once to verify."
+            $setupToken = Read-PromptToken
+            Set-DockerMcpSecret $setupToken
+            Write-Ok "Token confirmed in Docker MCP secrets"
+        }
+    }
+} elseif ($legacyToken) {
+    Write-Info "Found legacy Credential Manager target '$LegacyCredTarget' from the previous launcher path."
+    if (Read-Confirm "Migrate that token into Docker MCP secrets?" "Y") {
+        Set-DockerMcpSecret $legacyToken
+        $setupToken = $legacyToken
+        Write-Ok "Migrated token to Docker MCP secret $SecretName"
+        if (Read-Confirm "Remove legacy Credential Manager target '$LegacyCredTarget'?" "Y") {
+            try {
+                Import-Module CredentialManager -ErrorAction Stop
+                Remove-StoredCredential -Target $LegacyCredTarget -ErrorAction SilentlyContinue
+                Write-Ok "Removed legacy Credential Manager target"
+            } catch {
+                Write-Warn "Could not remove legacy credential automatically."
+            }
+        }
+    } else {
+        $setupToken = Read-PromptToken
+        Set-DockerMcpSecret $setupToken
+        Write-Ok "Token stored in Docker MCP secrets"
     }
 } else {
-    Write-Info "Next you'll paste your scoped Jira API token. It is stored only in"
-    Write-Info "Credential Manager (not in config files). Enter it as the password when prompted."
-    & (Join-Path $Root "scripts\windows\store-token.ps1")
-    Write-Ok "Token stored in Credential Manager"
+    Write-Info "Next you'll paste your scoped Jira API token. It is stored only as a"
+    Write-Info "Docker MCP secret (not in config files)."
+    $setupToken = Read-PromptToken
+    Set-DockerMcpSecret $setupToken
+    Write-Ok "Token stored in Docker MCP secrets"
 }
 
 Write-Host ""
 while ($true) {
-    if (Test-JiraAuth) { break }
+    if ([string]::IsNullOrWhiteSpace($setupToken)) {
+        Write-Warn "Paste the scoped token to verify against /myself."
+        $setupToken = Read-PromptToken
+        Set-DockerMcpSecret $setupToken
+    }
+    if (Test-JiraAuth $setupToken) { break }
     if ($script:VerifyHttp -eq 401 -or $script:VerifyHttp -eq 403) {
         Show-ScopedTokenReminder
-        Write-Warn "A successful one-off curl does not update Credential Manager — paste the working token now."
-        if (-not (Read-Confirm "Store a new scoped token in Credential Manager and retry?" "Y")) {
+        Write-Warn "A successful one-off curl does not update Docker MCP secrets — paste the working token now."
+        if (-not (Read-Confirm "Store a new scoped token and retry?" "Y")) {
+            $setupToken = $null
             Write-Err "Setup stopped: Jira credentials were not verified."
             throw "Jira credentials were not verified."
         }
-        & (Join-Path $Root "scripts\windows\store-token.ps1")
-        Write-Ok "Token updated in Credential Manager"
+        $setupToken = Read-PromptToken
+        Set-DockerMcpSecret $setupToken
+        Write-Ok "Token updated in Docker MCP secrets"
         continue
     }
     if (-not (Read-Confirm "Retry the credential check?" "Y")) {
+        $setupToken = $null
         Write-Err "Setup stopped: could not verify Jira credentials."
         throw "Could not verify Jira credentials."
     }
 }
+$setupToken = $null
+$legacyToken = $null
 
 # --- 5. Agents ---
 Show-Step 5 "Agents"
@@ -442,53 +503,64 @@ foreach ($idx in $agentIndexes) {
 }
 Write-Ok ("Agents: {0}" -f ($agentSummary -join " "))
 
-# --- 6. Merge configs ---
-Show-Step 6 "Write agent configs"
+# --- 6. Profiles + agent configs ---
+Show-Step 6 "Docker MCP profiles + agent configs"
 
-function New-ServerEntry([string]$Tools) {
-    $scriptPath = Join-Path $Root "scripts\windows\run-jira-mcp.ps1"
-    return @{
-        command = "powershell.exe"
-        args    = @(
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            $scriptPath
-        )
-        env     = @{
-            JIRA_URL               = $JiraUrl
-            JIRA_USERNAME          = $JiraUsername
-            JIRA_PROJECTS_FILTER   = $JiraProjectsFilter
-            ENABLED_TOOLS          = $Tools
-            MCP_ATLASSIAN_IMAGE    = $Image
-        }
-    }
+$py = Get-Command python -ErrorAction SilentlyContinue
+if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+if (-not $py) {
+    throw "Python is required to configure Docker MCP profiles and merge MCP config. Install Python 3 and re-run."
 }
+
+$cfgArgs = @(
+    (Join-Path $Root "scripts\configure-docker-mcp.py"),
+    "--repo-root", $Root,
+    "--jira-url", $JiraUrl,
+    "--jira-username", $JiraUsername,
+    "--projects-filter", $JiraProjectsFilter,
+    "--sync-sibling"
+)
+if ($installReadonly) { $cfgArgs += "--readonly" }
+if ($installWrite) { $cfgArgs += "--write" }
+Write-Info "Configuring Docker MCP profiles…"
+& $py.Source @cfgArgs
+if ($LASTEXITCODE -ne 0) { throw "configure-docker-mcp.py failed." }
+Write-Ok "Docker MCP profiles ready"
 
 $entries = @{}
 if ($installReadonly) {
-    $entries["jira-readonly"] = New-ServerEntry $ReadonlyTools
+    $entries["jira-readonly"] = @{
+        command = "docker"
+        args    = @("mcp", "gateway", "run", "--profile", "jira_readonly")
+    }
 }
 if ($installWrite) {
-    $entries["jira"] = New-ServerEntry $WriteTools
+    $entries["jira"] = @{
+        command = "docker"
+        args    = @("mcp", "gateway", "run", "--profile", "jira")
+    }
 }
 
 $tmpEntriesBase = Join-Path $env:TEMP ("hardened-jira-mcp-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
 ConvertTo-Json -InputObject $entries -Depth 8 | Set-Content -Path $tmpEntriesBase -Encoding UTF8
 
-function Sync-SiblingEnv([string]$ConfigPath, [string]$ServersKey, [string]$EntriesPath) {
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
-    if (-not $py) { return $null }
+function Sync-SiblingEntry([string]$ConfigPath, [string]$ServersKey, [string]$EntriesPath) {
     $code = @'
-import json, os, sys
+import json, sys
 from pathlib import Path
 config_path = Path(sys.argv[1])
 servers_key = sys.argv[2]
 entries_path = Path(sys.argv[3])
-pair = ("jira-readonly", "jira")
+pair = {
+    "jira-readonly": {
+        "command": "docker",
+        "args": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
+    },
+    "jira": {
+        "command": "docker",
+        "args": ["mcp", "gateway", "run", "--profile", "jira"],
+    },
+}
 entries = json.loads(entries_path.read_text(encoding="utf-8"))
 if not config_path.exists():
     sys.exit(0)
@@ -499,52 +571,31 @@ except Exception:
 servers = config.get(servers_key) or {}
 if not isinstance(servers, dict):
     sys.exit(0)
-shared = {
-    "JIRA_URL": os.environ["JIRA_URL"],
-    "JIRA_USERNAME": os.environ["JIRA_USERNAME"],
-    "JIRA_PROJECTS_FILTER": os.environ["JIRA_PROJECTS_FILTER"],
-    "MCP_ATLASSIAN_IMAGE": os.environ["MCP_ATLASSIAN_IMAGE"],
-}
 synced = []
-for name in pair:
+for name, desired in pair.items():
     if name in entries:
         continue
     sibling = servers.get(name)
     if not isinstance(sibling, dict):
         continue
-    env = sibling.get("env")
-    if not isinstance(env, dict):
-        env = {}
-        sibling["env"] = env
-    for k, v in shared.items():
-        env[k] = v
-    entries[name] = sibling
+    entries[name] = dict(desired)
     synced.append(name)
 entries_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
 if synced:
     print(",".join(synced))
 '@
-    $env:JIRA_URL = $JiraUrl
-    $env:JIRA_USERNAME = $JiraUsername
-    $env:JIRA_PROJECTS_FILTER = $JiraProjectsFilter
-    $env:MCP_ATLASSIAN_IMAGE = $Image
     $out = & $py.Source -c $code $ConfigPath $ServersKey $EntriesPath 2>$null
     if ($LASTEXITCODE -eq 0 -and $out) { return [string]$out }
     return $null
 }
 
 function Invoke-Merge([string]$Label, [string]$ConfigPath, [string]$ServersKey, [switch]$VscodeStdio) {
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
-    if (-not $py) {
-        throw "Python is required to merge MCP config safely. Install Python 3 and re-run."
-    }
     $entriesForMerge = Join-Path $env:TEMP ("hardened-jira-mcp-entries-merge-{0}.json" -f [guid]::NewGuid().ToString("N"))
     Copy-Item -Force $tmpEntriesBase $entriesForMerge
     try {
-        $synced = Sync-SiblingEnv -ConfigPath $ConfigPath -ServersKey $ServersKey -EntriesPath $entriesForMerge
+        $synced = Sync-SiblingEntry -ConfigPath $ConfigPath -ServersKey $ServersKey -EntriesPath $entriesForMerge
         if ($synced) {
-            Write-Info ("Also syncing shared Jira env on existing: {0}" -f ($synced -replace ',', ', '))
+            Write-Info ("Also migrating sibling agent entry to gateway: {0}" -f ($synced -replace ',', ', '))
         }
         $merge = Join-Path $Root "scripts\merge-mcp.py"
         $argsList = @(
@@ -569,13 +620,11 @@ try {
         New-Item -ItemType Directory -Force -Path (Split-Path $cursorMcp) | Out-Null
         Invoke-Merge -Label "Cursor" -ConfigPath $cursorMcp -ServersKey "mcpServers"
     }
-
     if ($installClaude) {
         $claudeJson = Join-Path $env:USERPROFILE ".claude.json"
         Write-Info "Claude Code ($claudeJson)"
         Invoke-Merge -Label "Claude Code" -ConfigPath $claudeJson -ServersKey "mcpServers"
     }
-
     if ($installVscode) {
         $vscodeMcp = Join-Path $env:APPDATA "Code\User\mcp.json"
         Write-Info "VS Code ($vscodeMcp)"
@@ -598,6 +647,7 @@ if (Read-Confirm "Install/configure Kontext CLI?" "Y") {
     Write-Info "Then run: kontext setup"
     Write-Info "Then run: kontext doctor"
     Write-Info "Start in Observe mode; switch to Enforce after a few days of baseline."
+    Write-Info "Block docker inspect/exec and secret-inspection shell commands in Enforce."
     if (Get-Command kontext -ErrorAction SilentlyContinue) {
         Write-Ok "kontext is on PATH"
         if (Read-Confirm "Run 'kontext setup' now?" "N") {

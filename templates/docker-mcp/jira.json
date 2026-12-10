@@ -1,0 +1,6 @@
+{
+  "jira": {
+    "command": "docker",
+    "args": ["mcp", "gateway", "run", "--profile", "jira"]
+  }
+}

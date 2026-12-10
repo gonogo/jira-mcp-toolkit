@@ -2,6 +2,8 @@
 $ErrorActionPreference = "Continue"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b" }
+$SecretName = if ($env:JIRA_MCP_SECRET_NAME) { $env:JIRA_MCP_SECRET_NAME } else { "jira-mcp-atlassian.api_token" }
+$ServerYaml = Join-Path $Root "templates\docker-mcp\jira-mcp-atlassian.yaml"
 $Fail = 0
 
 function Pass([string]$Msg) { Write-Host "PASS  $Msg" }
@@ -11,13 +13,18 @@ function Info([string]$Msg) { Write-Host "INFO  $Msg" }
 Write-Host "=== hardened-jira-mcp smoke verify ==="
 Write-Host ""
 
+function Get-Python {
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+    return $py
+}
+
 function Test-NoToken([string]$Path) {
     if (-not (Test-Path $Path)) {
         Info "skip missing: $Path"
         return
     }
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+    $py = Get-Python
     if (-not $py) {
         Info "Python missing — skip JSON token scan for $Path"
         return
@@ -46,12 +53,11 @@ Test-NoToken (Join-Path $env:USERPROFILE ".cursor\mcp.json")
 Test-NoToken (Join-Path $env:USERPROFILE ".claude.json")
 Test-NoToken (Join-Path $env:APPDATA "Code\User\mcp.json")
 
-function Test-GatewayUrl([string]$Path) {
+function Test-GatewayLaunch([string]$Path) {
     if (-not (Test-Path $Path)) { return }
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+    $py = Get-Python
     if (-not $py) {
-        Info "Python missing — skip JIRA_URL gateway check for $Path"
+        Info "Python missing — skip gateway launch check for $Path"
         return
     }
     $code = @'
@@ -61,13 +67,21 @@ data = json.load(open(path, encoding="utf-8"))
 servers = data.get("mcpServers") or data.get("servers") or {}
 bad = []
 checked = 0
-for name, entry in servers.items():
-    if name not in ("jira", "jira-readonly"):
+expected = {
+    "jira-readonly": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
+    "jira": ["mcp", "gateway", "run", "--profile", "jira"],
+}
+for name, want_args in expected.items():
+    entry = servers.get(name)
+    if not isinstance(entry, dict):
         continue
     checked += 1
-    url = str(((entry or {}).get("env") or {}).get("JIRA_URL") or "")
-    if not url.startswith("https://api.atlassian.com/ex/jira/"):
-        bad.append(f"{name}: {url or '(missing)'}")
+    cmd = str(entry.get("command") or "")
+    args = entry.get("args") or []
+    if cmd != "docker" or list(args) != want_args:
+        bad.append(f"{name}: command={cmd!r} args={args!r}")
+    if entry.get("env"):
+        bad.append(f"{name}: unexpected env block")
 if checked and bad:
     print("; ".join(bad))
     sys.exit(1)
@@ -75,72 +89,58 @@ sys.exit(0)
 '@
     & $py.Source -c $code $Path
     if ($LASTEXITCODE -eq 0) {
-        Pass "JIRA_URL uses scoped-token gateway in $Path (or no jira entries)"
+        Pass "agent entries use docker mcp gateway run in $Path (or no jira entries)"
     } else {
-        Fail "JIRA_URL must be https://api.atlassian.com/ex/jira/<cloudId> in $Path (scoped tokens fail on *.atlassian.net)"
+        Fail "jira agent entries must be docker mcp gateway run --profile … in $Path"
     }
 }
 
-Test-GatewayUrl (Join-Path $env:USERPROFILE ".cursor\mcp.json")
-Test-GatewayUrl (Join-Path $env:USERPROFILE ".claude.json")
-Test-GatewayUrl (Join-Path $env:APPDATA "Code\User\mcp.json")
-
-function Test-MatchingJiraUrls([string]$Path) {
-    if (-not (Test-Path $Path)) { return }
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
-    if (-not $py) {
-        Info "Python missing — skip matching JIRA_URL check for $Path"
-        return
-    }
-    $code = @'
-import json, sys
-path = sys.argv[1]
-data = json.load(open(path, encoding="utf-8"))
-servers = data.get("mcpServers") or data.get("servers") or {}
-urls = {}
-for name in ("jira", "jira-readonly"):
-    entry = servers.get(name)
-    if not isinstance(entry, dict):
-        continue
-    urls[name] = str((entry.get("env") or {}).get("JIRA_URL") or "")
-if len(urls) >= 2 and list(urls.values())[0] != list(urls.values())[1]:
-    print(f"jira={urls.get('jira')!r} jira-readonly={urls.get('jira-readonly')!r}")
-    sys.exit(1)
-sys.exit(0)
-'@
-    & $py.Source -c $code $Path
-    if ($LASTEXITCODE -eq 0) {
-        Pass "jira / jira-readonly JIRA_URL match in $Path (or only one present)"
-    } else {
-        Fail "jira and jira-readonly JIRA_URL differ in $Path (re-run setup to sync sibling env)"
-    }
-}
-
-Test-MatchingJiraUrls (Join-Path $env:USERPROFILE ".cursor\mcp.json")
-Test-MatchingJiraUrls (Join-Path $env:USERPROFILE ".claude.json")
-Test-MatchingJiraUrls (Join-Path $env:APPDATA "Code\User\mcp.json")
+Test-GatewayLaunch (Join-Path $env:USERPROFILE ".cursor\mcp.json")
+Test-GatewayLaunch (Join-Path $env:USERPROFILE ".claude.json")
+Test-GatewayLaunch (Join-Path $env:APPDATA "Code\User\mcp.json")
 
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    docker image inspect $Image 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) { Pass "Docker image present: $Image" }
-    else { Fail "Docker image missing: $Image" }
+    docker info 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        docker mcp version 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $ver = (& docker mcp version 2>$null | Out-String).Trim()
+            Pass "docker mcp available ($ver)"
+        } else {
+            Fail "docker mcp unavailable — enable MCP Toolkit in Docker Desktop"
+        }
+        docker image inspect $Image 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { Pass "Docker image present: $Image" }
+        else { Fail "Docker image missing: $Image" }
+
+        $secrets = (& docker mcp secret ls 2>$null | Out-String)
+        if ($secrets -like "*$SecretName*") { Pass "Docker MCP secret $SecretName exists" }
+        else { Info "Docker MCP secret $SecretName not found (run setup if expected)" }
+
+        $profiles = (& docker mcp profile list 2>$null | Out-String)
+        if ($profiles -match '(?m)^jira_readonly\b' -or $profiles -match '(?m)^jira\b') {
+            Pass "Docker MCP profile jira_readonly and/or jira exists"
+        } else {
+            Info "Docker MCP profiles jira_readonly/jira not found (run setup if expected)"
+        }
+    } else {
+        Info "Docker not running — skip Toolkit/image checks"
+    }
 } else {
-    Info "Docker not on PATH — skip image check"
+    Info "Docker not on PATH — skip Toolkit/image checks"
 }
 
-try {
-    Import-Module CredentialManager -ErrorAction Stop
-    $cred = Get-StoredCredential -Target "jira-mcp-token" -ErrorAction SilentlyContinue
-    if ($cred) { Pass "Credential Manager target jira-mcp-token exists" }
-    else { Info "Credential Manager target jira-mcp-token not found (run setup if expected)" }
-} catch {
-    Info "CredentialManager module not available — skip credential check"
+if (Test-Path $ServerYaml) {
+    $yaml = Get-Content -Raw $ServerYaml
+    if ($yaml -like "*$Image*") { Pass "server YAML pins expected image digest" }
+    else { Fail "server YAML missing expected image pin" }
+} else {
+    Fail "missing $ServerYaml"
 }
 
-$launcher = Join-Path $Root "scripts\windows\run-jira-mcp.ps1"
-if (Test-Path $launcher) { Pass "run-jira-mcp.ps1 present" }
-else { Fail "run-jira-mcp.ps1 missing" }
+$legacy = Join-Path $Root "scripts\windows\run-jira-mcp.ps1"
+if (Test-Path $legacy) { Fail "legacy run-jira-mcp.ps1 still present" }
+else { Pass "legacy Windows launcher removed" }
 
 if (Get-Command kontext -ErrorAction SilentlyContinue) {
     & kontext doctor

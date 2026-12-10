@@ -4,6 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
+SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
+SERVER_YAML="$ROOT/templates/docker-mcp/jira-mcp-atlassian.yaml"
 FAIL=0
 
 pass() { echo "PASS  $*"; }
@@ -20,14 +22,6 @@ check_no_token() {
     info "skip missing: $file"
     return
   fi
-  if grep -Eiq 'JIRA_API_TOKEN|api[_-]?token["'\'']?\s*[:=]' "$file"; then
-    # Allow ENABLED_TOOLS and empty env names; flag suspicious long secrets
-    if grep -Eiq 'JIRA_API_TOKEN\s*[:=]' "$file" || grep -Ei '"JIRA_API_TOKEN"\s*:\s*"[^"]+"' "$file"; then
-      fail "possible plaintext token in $file"
-      return
-    fi
-  fi
-  # Heuristic: Atlassian API tokens are often long base64-ish; look for env value assignment of long secrets under jira keys
   if python3 - "$file" <<'PY'
 import json, sys
 path = sys.argv[1]
@@ -45,10 +39,7 @@ for name, entry in servers.items():
         if k.upper() in ("JIRA_API_TOKEN", "ATLASSIAN_API_TOKEN") and str(v).strip():
             print(f"{name}.env.{k} is set in config")
             sys.exit(1)
-        if "TOKEN" in k.upper() and isinstance(v, str) and len(v) > 20 and v not in (
-            "jira_search,jira_get_issue",
-        ):
-            # ENABLED_TOOLS contains no TOKEN
+        if "TOKEN" in k.upper() and isinstance(v, str) and len(v) > 20:
             if "ENABLED" in k.upper():
                 continue
             print(f"{name}.env.{k} looks like a secret in config")
@@ -71,8 +62,8 @@ check_no_token "$HOME/.cursor/mcp.json"
 check_no_token "$HOME/.claude.json"
 check_no_token "$HOME/Library/Application Support/Code/User/mcp.json"
 
-# 1b) Scoped tokens need the Atlassian gateway URL in JIRA_URL
-check_gateway_url() {
+# 1b) Agent entries must use docker mcp gateway run (no legacy wrappers / env blocks)
+check_gateway_launch() {
   local file="$1" status=0 detail=""
   if [[ ! -f "$file" ]]; then
     return
@@ -88,13 +79,21 @@ except Exception:
 servers = data.get("mcpServers") or data.get("servers") or {}
 bad = []
 checked = 0
-for name, entry in servers.items():
-    if name not in ("jira", "jira-readonly"):
+expected = {
+    "jira-readonly": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
+    "jira": ["mcp", "gateway", "run", "--profile", "jira"],
+}
+for name, want_args in expected.items():
+    entry = servers.get(name)
+    if not isinstance(entry, dict):
         continue
     checked += 1
-    url = str(((entry or {}).get("env") or {}).get("JIRA_URL") or "")
-    if not url.startswith("https://api.atlassian.com/ex/jira/"):
-        bad.append(f"{name}: {url or '(missing)'}")
+    cmd = str(entry.get("command") or "")
+    args = entry.get("args") or []
+    if cmd != "docker" or list(args) != want_args:
+        bad.append(f"{name}: command={cmd!r} args={args!r}")
+    if entry.get("env"):
+        bad.append(f"{name}: unexpected env block (config belongs in Docker MCP profile)")
 if checked == 0:
     sys.exit(0)
 if bad:
@@ -106,86 +105,60 @@ PY
   status=$?
   set -e
   if [[ $status -eq 0 ]]; then
-    pass "JIRA_URL uses scoped-token gateway in $file (or no jira entries)"
+    pass "agent entries use docker mcp gateway run in $file (or no jira entries)"
   elif [[ $status -eq 2 ]]; then
-    info "could not parse $file for JIRA_URL check"
+    info "could not parse $file for gateway launch check"
   else
-    fail "JIRA_URL must be https://api.atlassian.com/ex/jira/<cloudId> in $file (scoped tokens fail on *.atlassian.net)${detail:+ — $detail}"
+    fail "jira agent entries must be docker mcp gateway run --profile … in $file${detail:+ — $detail}"
   fi
 }
 
-check_gateway_url "$HOME/.cursor/mcp.json"
-check_gateway_url "$HOME/.claude.json"
-check_gateway_url "$HOME/Library/Application Support/Code/User/mcp.json"
+check_gateway_launch "$HOME/.cursor/mcp.json"
+check_gateway_launch "$HOME/.claude.json"
+check_gateway_launch "$HOME/Library/Application Support/Code/User/mcp.json"
 
-# 1c) jira and jira-readonly must share the same JIRA_URL when both exist
-check_matching_jira_urls() {
-  local file="$1" status=0 detail=""
-  if [[ ! -f "$file" ]]; then
-    return
-  fi
-  set +e
-  detail="$(python3 - "$file" <<'PY'
-import json, sys
-path = sys.argv[1]
-try:
-    data = json.load(open(path, encoding="utf-8"))
-except Exception:
-    sys.exit(2)
-servers = data.get("mcpServers") or data.get("servers") or {}
-urls = {}
-for name in ("jira", "jira-readonly"):
-    entry = servers.get(name)
-    if not isinstance(entry, dict):
-        continue
-    urls[name] = str((entry.get("env") or {}).get("JIRA_URL") or "")
-if len(urls) < 2:
-    sys.exit(0)
-vals = list(urls.values())
-if vals[0] == vals[1]:
-    sys.exit(0)
-print(f"jira={urls.get('jira')!r} jira-readonly={urls.get('jira-readonly')!r}")
-sys.exit(1)
-PY
-)"
-  status=$?
-  set -e
-  if [[ $status -eq 0 ]]; then
-    pass "jira / jira-readonly JIRA_URL match in $file (or only one present)"
-  elif [[ $status -eq 2 ]]; then
-    info "could not parse $file for matching JIRA_URL check"
-  else
-    fail "jira and jira-readonly JIRA_URL differ in $file (re-run setup to sync sibling env)${detail:+ — $detail}"
-  fi
-}
-
-check_matching_jira_urls "$HOME/.cursor/mcp.json"
-check_matching_jira_urls "$HOME/.claude.json"
-check_matching_jira_urls "$HOME/Library/Application Support/Code/User/mcp.json"
-
-# 2) Docker image present
+# 2) Docker + MCP Toolkit
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  if docker mcp version >/dev/null 2>&1; then
+    pass "docker mcp available ($(docker mcp version 2>/dev/null | tr -d '\n'))"
+  else
+    fail "docker mcp unavailable — enable MCP Toolkit in Docker Desktop"
+  fi
   if docker image inspect "$IMAGE" >/dev/null 2>&1; then
     pass "Docker image present: $IMAGE"
   else
     fail "Docker image missing: $IMAGE (docker pull $IMAGE)"
   fi
+  if docker mcp secret ls 2>/dev/null | grep -Fq "$SECRET_NAME"; then
+    pass "Docker MCP secret $SECRET_NAME exists"
+  else
+    info "Docker MCP secret $SECRET_NAME not found (run setup if expected)"
+  fi
+  if docker mcp profile list 2>/dev/null | awk '{print $1}' | grep -Eq '^(jira_readonly|jira)$'; then
+    pass "Docker MCP profile jira_readonly and/or jira exists"
+  else
+    info "Docker MCP profiles jira_readonly/jira not found (run setup if expected)"
+  fi
 else
-  info "Docker not running — skip image check"
+  info "Docker not running — skip Toolkit/image checks"
 fi
 
-# 3) Keychain item exists (not reading value into logs beyond existence)
-if security find-generic-password -a "$USER" -s "jira-mcp-token" >/dev/null 2>&1; then
-  pass "Keychain item jira-mcp-token exists"
+# 3) Server YAML pin
+if [[ -f "$SERVER_YAML" ]]; then
+  if grep -Fq "$IMAGE" "$SERVER_YAML"; then
+    pass "server YAML pins expected image digest"
+  else
+    fail "server YAML missing expected image pin: $IMAGE"
+  fi
 else
-  info "Keychain item jira-mcp-token not found (run setup if expected)"
+  fail "missing $SERVER_YAML"
 fi
 
-# 4) Launcher executable
-if [[ -x "$ROOT/scripts/macos/run-jira-mcp.sh" ]]; then
-  pass "run-jira-mcp.sh is executable"
+# 4) Legacy wrappers must be gone
+if [[ -e "$ROOT/scripts/macos/run-jira-mcp.sh" ]]; then
+  fail "legacy run-jira-mcp.sh still present"
 else
-  fail "run-jira-mcp.sh missing or not executable"
+  pass "legacy macOS launcher removed"
 fi
 
 # 5) Kontext doctor when installed

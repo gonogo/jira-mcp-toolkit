@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interactive setup for hardened-jira-mcp on macOS.
+# Interactive setup for hardened-jira-mcp on macOS (Docker MCP Toolkit).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -8,13 +8,12 @@ DEFAULT_SITE_URL="https://eaflood.atlassian.net"
 DEFAULT_FILTER="SUB"
 READONLY_TOOLS="jira_search,jira_get_issue"
 WRITE_TOOLS="jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
-# Classic scopes for Create API token with scopes (id.atlassian.com).
-# /myself (setup verify + MCP startup) needs read:jira-user; search/get need read:jira-work.
 READONLY_SCOPES="read:jira-work, read:jira-user"
 WRITE_SCOPES="read:jira-work, write:jira-work, read:jira-user"
+SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
+LEGACY_KEYCHAIN_SERVICE="${JIRA_KEYCHAIN_SERVICE:-jira-mcp-token}"
 TOTAL_STEPS=7
 
-# --- TUI helpers (zero deps) ---
 USE_COLOR=0
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   USE_COLOR=1
@@ -62,7 +61,6 @@ warn() { echo "${C_YELLOW}${MARK_WARN}${C_RESET} $*" >&2; }
 err()  { echo "${C_RED}${MARK_ERR}${C_RESET} $*" >&2; }
 
 ask() {
-  # ask "Prompt" [default] -> sets REPLY
   local prompt="$1" default="${2-}"
   local hint=""
   if [[ -n "$default" ]]; then
@@ -75,7 +73,6 @@ ask() {
 }
 
 confirm() {
-  # confirm "Prompt" Y|N -> returns 0 for yes
   local prompt="$1" default="${2:-N}" reply
   local hint
   if [[ "$default" =~ ^[Yy]$ ]]; then
@@ -89,8 +86,6 @@ confirm() {
 }
 
 menu_one() {
-  # menu_one "Prompt" default_index "label1" "label2" ...
-  # prints options, re-prompts until valid; sets MENU_CHOICE (1-based)
   local prompt="$1" default="$2"
   shift 2
   local -a labels=("$@")
@@ -111,9 +106,6 @@ menu_one() {
 }
 
 menu_multi() {
-  # menu_multi "Prompt" "default_csv_indexes" "label1" "label2" ...
-  # Toggle with numbers (e.g. 2 or 1,3). Enter confirms when ≥1 selected.
-  # Sets MENU_SELECTED as space-separated 1-based indexes.
   local prompt="$1" defaults="$2"
   shift 2
   local -a labels=("$@")
@@ -181,7 +173,6 @@ menu_multi() {
 }
 
 resolve_cloud_id() {
-  # resolve_cloud_id "https://site.atlassian.net" -> sets CLOUD_ID
   local site="$1"
   local tenant_url="${site%/}/_edge/tenant_info"
   local body cloud_id
@@ -229,25 +220,54 @@ remind_scoped_token() {
   echo
 }
 
-# verify_jira_auth -> 0 on success; prints account display name via ok()
-# Sets VERIFY_HTTP to the status code (or 000 on transport failure).
-verify_jira_auth() {
-  local token http body display detail
-  VERIFY_HTTP="000"
-  if ! token="$(security find-generic-password -a "$USER" -s "jira-mcp-token" -w 2>/dev/null)"; then
-    err "No Keychain item jira-mcp-token."
-    return 1
-  fi
-  # Trim whitespace/newlines — a trailing newline in Keychain is a common paste footgun.
+secret_exists() {
+  docker mcp secret ls 2>/dev/null | grep -Fq "$SECRET_NAME"
+}
+
+legacy_keychain_token() {
+  local token
+  token="$(security find-generic-password -a "$USER" -s "$LEGACY_KEYCHAIN_SERVICE" -w 2>/dev/null || true)"
   token="${token#"${token%%[![:space:]]*}"}"
   token="${token%"${token##*[![:space:]]}"}"
+  printf '%s' "$token"
+}
+
+store_docker_mcp_secret() {
+  # $1 = token value. Replaces any existing Keychain-backed secret (set alone → -25299).
+  local value="$1"
+  if secret_exists; then
+    docker mcp secret rm "$SECRET_NAME" >/dev/null
+  fi
+  printf '%s' "$value" | docker mcp secret set "$SECRET_NAME"
+}
+
+prompt_and_store_token() {
+  # Sets SETUP_TOKEN in memory for /myself verify, then stores via docker mcp secret.
+  local token=""
+  while [[ -z "$token" ]]; do
+    read -r -s -p "Scoped API token: " token
+    echo
+    token="${token#"${token%%[![:space:]]*}"}"
+    token="${token%"${token##*[![:space:]]}"}"
+    if [[ -z "$token" ]]; then
+      echo "Token was empty — paste again." >&2
+    fi
+  done
+  store_docker_mcp_secret "$token"
+  SETUP_TOKEN="$token"
+  unset token
+}
+
+verify_jira_auth() {
+  local token="${1-}" http body display detail
+  VERIFY_HTTP="000"
   if [[ -z "$token" ]]; then
-    err "Keychain item jira-mcp-token is empty."
+    err "No token available for verification."
     return 1
   fi
 
   info "Checking credentials against ${JIRA_URL}/rest/api/3/myself…"
-  info "Using Keychain token (len ${#token}) with email ${JIRA_USERNAME}"
+  info "Using provided token (len ${#token}) with email ${JIRA_USERNAME}"
   body="$(mktemp)"
   http="$(
     curl --silent --show-error --max-time 20 \
@@ -256,7 +276,6 @@ verify_jira_auth() {
       -H "Accept: application/json" \
       "${JIRA_URL}/rest/api/3/myself" 2>/dev/null
   )" || http="000"
-  unset token
   VERIFY_HTTP="$http"
 
   if [[ "$http" == "200" ]]; then
@@ -335,8 +354,8 @@ summary_panel() {
 # --- Banner ---
 banner
 
-# --- 1. Docker ---
-step 1 "Docker"
+# --- 1. Docker + MCP Toolkit ---
+step 1 "Docker MCP Toolkit"
 if ! command -v docker >/dev/null 2>&1; then
   err "Docker is required. Install Docker Desktop, then re-run this script."
   exit 1
@@ -346,6 +365,13 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 ok "Docker is available"
+if ! docker mcp version >/dev/null 2>&1; then
+  err "docker mcp is unavailable."
+  err "Enable MCP Toolkit in Docker Desktop (Settings → Beta features / MCP Toolkit),"
+  err "restart Docker Desktop, then re-run setup."
+  exit 1
+fi
+ok "docker mcp $(docker mcp version 2>/dev/null | tr -d '\n')"
 info "Pulling pinned image…"
 echo "${C_DIM}$IMAGE${C_RESET}"
 docker pull "$IMAGE"
@@ -356,7 +382,7 @@ step 2 "Jira identity"
 echo "Jira site URL — the address in your browser when using Jira"
 echo "(e.g. https://yourcompany.atlassian.net)."
 echo "Scoped API tokens need the Atlassian gateway URL, so setup looks up"
-echo "your Cloud ID from this site and stores that gateway URL in config."
+echo "your Cloud ID from this site and stores that gateway URL in the Docker MCP profile."
 ask "Jira site URL" "$DEFAULT_SITE_URL"
 JIRA_SITE_URL="${REPLY%/}"
 CLOUD_ID=""
@@ -414,7 +440,7 @@ PROFILE_SUMMARY=()
 ok "Profile: ${PROFILE_SUMMARY[*]}"
 
 # --- 4. Token ---
-step 4 "Scoped API token (Keychain)"
+step 4 "Scoped API token (Docker MCP secret)"
 echo "Create an API token with scopes at:"
 echo "  ${C_BOLD}https://id.atlassian.com/manage-profile/security/api-tokens${C_RESET}"
 echo "Choose ${C_BOLD}Create API token with scopes${C_RESET}, app ${C_BOLD}Jira${C_RESET}, then:"
@@ -428,46 +454,80 @@ fi
 echo "Prefer a short expiry. Do not grant delete or admin scopes."
 echo "Details: $ROOT/docs/guide.md#scoped-api-tokens"
 echo
-echo "Important: setup verifies the token ${C_BOLD}stored in Keychain${C_RESET}, not a token"
-echo "you only pasted into a one-off curl. If curl worked but Keychain is stale, replace it."
+echo "The token is stored as Docker MCP secret ${C_BOLD}${SECRET_NAME}${C_RESET}."
+echo "The MCP gateway injects it into the container — it never appears in mcp.json."
 echo
-if security find-generic-password -a "$USER" -s "jira-mcp-token" -w >/dev/null 2>&1; then
-  info "A Jira API token is already stored in Keychain as jira-mcp-token."
-  if confirm "Replace the existing Keychain token?" Y; then
-    bash "$ROOT/scripts/macos/store-token.sh"
-    ok "Token updated in Keychain"
+
+SETUP_TOKEN=""
+LEGACY_TOKEN="$(legacy_keychain_token || true)"
+
+if secret_exists; then
+  info "Docker MCP secret '${SECRET_NAME}' already exists."
+  if confirm "Replace the existing Docker MCP secret?" Y; then
+    info "Paste the scoped token (characters are hidden)."
+    prompt_and_store_token
+    ok "Token updated in Docker MCP secrets"
   else
-    ok "Keeping existing Keychain token"
+    ok "Keeping existing Docker MCP secret"
+    if [[ -n "$LEGACY_TOKEN" ]]; then
+      info "Using legacy Keychain token only to re-verify /myself (not written to config)."
+      SETUP_TOKEN="$LEGACY_TOKEN"
+    else
+      warn "Cannot re-read Docker MCP secrets for /myself. Paste the token once to verify."
+      prompt_and_store_token
+      ok "Token confirmed in Docker MCP secrets"
+    fi
+  fi
+elif [[ -n "$LEGACY_TOKEN" ]]; then
+  info "Found legacy Keychain item '${LEGACY_KEYCHAIN_SERVICE}' from the previous launcher path."
+  if confirm "Migrate that token into Docker MCP secrets?" Y; then
+    store_docker_mcp_secret "$LEGACY_TOKEN"
+    SETUP_TOKEN="$LEGACY_TOKEN"
+    ok "Migrated token to Docker MCP secret ${SECRET_NAME}"
+    if confirm "Remove legacy Keychain item '${LEGACY_KEYCHAIN_SERVICE}'?" Y; then
+      security delete-generic-password -a "$USER" -s "$LEGACY_KEYCHAIN_SERVICE" >/dev/null 2>&1 || true
+      ok "Removed legacy Keychain item"
+    fi
+  else
+    info "Paste a scoped token to store in Docker MCP secrets."
+    prompt_and_store_token
+    ok "Token stored in Docker MCP secrets"
   fi
 else
-  info "Next you'll paste your scoped Jira API token. It is stored only in"
-  info "Keychain (not in config files). The characters are hidden as you type."
-  bash "$ROOT/scripts/macos/store-token.sh"
-  ok "Token stored in Keychain"
+  info "Next you'll paste your scoped Jira API token. It is stored only as a"
+  info "Docker MCP secret (not in config files). Characters are hidden as you type."
+  prompt_and_store_token
+  ok "Token stored in Docker MCP secrets"
 fi
 
 echo
 while true; do
-  if verify_jira_auth; then
+  if [[ -z "${SETUP_TOKEN:-}" ]]; then
+    warn "Paste the scoped token to verify against /myself."
+    prompt_and_store_token
+  fi
+  if verify_jira_auth "$SETUP_TOKEN"; then
     break
   fi
   if [[ "${VERIFY_HTTP:-}" == "401" || "${VERIFY_HTTP:-}" == "403" ]]; then
     remind_scoped_token
-    warn "A successful one-off curl does not update Keychain — paste the working token now."
-    if ! confirm "Store a new scoped token in Keychain and retry?" Y; then
+    warn "A successful one-off curl does not update Docker MCP secrets — paste the working token now."
+    if ! confirm "Store a new scoped token and retry?" Y; then
+      unset SETUP_TOKEN LEGACY_TOKEN
       err "Setup stopped: Jira credentials were not verified."
       exit 1
     fi
-    bash "$ROOT/scripts/macos/store-token.sh"
-    ok "Token updated in Keychain"
+    prompt_and_store_token
+    ok "Token updated in Docker MCP secrets"
     continue
   fi
-  # Network / unexpected HTTP
   if ! confirm "Retry the credential check?" Y; then
+    unset SETUP_TOKEN LEGACY_TOKEN
     err "Setup stopped: could not verify Jira credentials."
     exit 1
   fi
 done
+unset SETUP_TOKEN LEGACY_TOKEN
 
 # --- 5. Agents ---
 step 5 "Agents"
@@ -488,53 +548,65 @@ for idx in "${MENU_SELECTED[@]}"; do
 done
 ok "Agents: ${AGENT_SUMMARY[*]}"
 
-# --- 6. Merge configs ---
-step 6 "Write agent configs"
+# --- 6. Profiles + agent configs ---
+step 6 "Docker MCP profiles + agent configs"
+
+CFG_ARGS=(
+  python3 "$ROOT/scripts/configure-docker-mcp.py"
+  --repo-root "$ROOT"
+  --jira-url "$JIRA_URL"
+  --jira-username "$JIRA_USERNAME"
+  --projects-filter "$JIRA_PROJECTS_FILTER"
+  --sync-sibling
+)
+(( INSTALL_READONLY )) && CFG_ARGS+=(--readonly)
+(( INSTALL_WRITE )) && CFG_ARGS+=(--write)
+info "Configuring Docker MCP profiles…"
+"${CFG_ARGS[@]}"
+ok "Docker MCP profiles ready"
 
 build_entries() {
   local out="$1"
   python3 - "$out" <<'PY' || return 1
 import json, os, sys
 out = sys.argv[1]
-root = os.environ["ROOT"]
-email = os.environ["JIRA_USERNAME"]
-url = os.environ["JIRA_URL"]
-filt = os.environ["JIRA_PROJECTS_FILTER"]
-image = os.environ["IMAGE"]
 entries = {}
-cmd = f"{root}/scripts/macos/run-jira-mcp.sh"
-
-def env_for(tools):
-    return {
-        "JIRA_URL": url,
-        "JIRA_USERNAME": email,
-        "JIRA_PROJECTS_FILTER": filt,
-        "ENABLED_TOOLS": tools,
-        "MCP_ATLASSIAN_IMAGE": image,
-    }
-
 if os.environ.get("INSTALL_READONLY") == "1":
-    entries["jira-readonly"] = {"command": cmd, "args": [], "env": env_for(os.environ["READONLY_TOOLS"])}
+    entries["jira-readonly"] = {
+        "command": "docker",
+        "args": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
+    }
 if os.environ.get("INSTALL_WRITE") == "1":
-    entries["jira"] = {"command": cmd, "args": [], "env": env_for(os.environ["WRITE_TOOLS"])}
+    entries["jira"] = {
+        "command": "docker",
+        "args": ["mcp", "gateway", "run", "--profile", "jira"],
+    }
 with open(out, "w", encoding="utf-8") as f:
     json.dump(entries, f, indent=2)
     f.write("\n")
 PY
 }
 
-# If only one profile is being installed, refresh shared env on an existing sibling
-# (jira <-> jira-readonly) so gateway URL / email / filter / image cannot drift.
-sync_sibling_env() {
+# Refresh sibling agent entry args when only one profile is being installed.
+sync_sibling_entry() {
   local config="$1" servers_key="$2" entries_file="$3"
   python3 - "$config" "$servers_key" "$entries_file" <<'PY' || return 1
-import json, os, sys
+import json, sys
 from pathlib import Path
 
 config_path = Path(sys.argv[1])
 servers_key = sys.argv[2]
 entries_path = Path(sys.argv[3])
-pair = ("jira-readonly", "jira")
+pair = {
+    "jira-readonly": {
+        "command": "docker",
+        "args": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
+    },
+    "jira": {
+        "command": "docker",
+        "args": ["mcp", "gateway", "run", "--profile", "jira"],
+    },
+}
 
 entries = json.loads(entries_path.read_text(encoding="utf-8"))
 if not config_path.exists():
@@ -547,31 +619,15 @@ servers = config.get(servers_key) or {}
 if not isinstance(servers, dict):
     sys.exit(0)
 
-url = os.environ["JIRA_URL"]
-email = os.environ["JIRA_USERNAME"]
-filt = os.environ["JIRA_PROJECTS_FILTER"]
-image = os.environ["IMAGE"]
-shared = {
-    "JIRA_URL": url,
-    "JIRA_USERNAME": email,
-    "JIRA_PROJECTS_FILTER": filt,
-    "MCP_ATLASSIAN_IMAGE": image,
-}
-
 synced = []
-for name in pair:
+for name, desired in pair.items():
     if name in entries:
         continue
     sibling = servers.get(name)
     if not isinstance(sibling, dict):
         continue
-    env = sibling.get("env")
-    if not isinstance(env, dict):
-        env = {}
-        sibling["env"] = env
-    for k, v in shared.items():
-        env[k] = v
-    entries[name] = sibling
+    # Rewrite legacy Keychain/wrapper entries to gateway form.
+    entries[name] = dict(desired)
     synced.append(name)
 
 entries_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
@@ -588,20 +644,17 @@ merge_agent_config() {
   entries_for_merge="$(mktemp)"
   cp "$TMP_ENTRIES" "$entries_for_merge"
   local synced
-  synced="$(sync_sibling_env "$config" "$servers_key" "$entries_for_merge" || true)"
+  synced="$(sync_sibling_entry "$config" "$servers_key" "$entries_for_merge" || true)"
   if [[ -n "${synced:-}" ]]; then
-    info "Also syncing shared Jira env on existing: ${synced//,/, }"
+    info "Also migrating sibling agent entry to gateway: ${synced//,/, }"
   fi
-  # ${arr[@]+"${arr[@]}"} avoids "unbound variable" under set -u when the array is empty
-  # (Cursor/Claude have no extra merge flags; VS Code passes --vscode-stdio).
   python3 "$MERGE" --config "$config" --servers-key "$servers_key" --entries "$entries_for_merge" \
     ${extra_args[@]+"${extra_args[@]}"}
   rm -f "$entries_for_merge"
   ok "$label config updated"
 }
 
-export ROOT JIRA_URL JIRA_USERNAME JIRA_PROJECTS_FILTER IMAGE
-export INSTALL_READONLY INSTALL_WRITE READONLY_TOOLS WRITE_TOOLS
+export INSTALL_READONLY INSTALL_WRITE
 
 TMP_ENTRIES="$(mktemp)"
 trap 'rm -f "$TMP_ENTRIES"' EXIT
@@ -645,6 +698,7 @@ if confirm "Install/configure Kontext CLI?" Y; then
       info "Run: kontext setup   (paste your Kontext API key when asked)"
       info "Then: kontext doctor"
       info "Start in Observe mode; switch to Enforce after a few days of baseline."
+      info "Block docker inspect/exec and secret-inspection shell commands in Enforce."
       if confirm "Run 'kontext setup' now?" N; then
         kontext setup || true
       fi

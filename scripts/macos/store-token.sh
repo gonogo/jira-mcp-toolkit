@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Store (or update) the Jira API token in the macOS login keychain.
+# Store (or update) the Jira API token in Docker MCP Toolkit secrets.
+# Never writes the token to config files or the repo.
 set -euo pipefail
 
-ACCOUNT="${JIRA_KEYCHAIN_ACCOUNT:-$USER}"
-SERVICE="${JIRA_KEYCHAIN_SERVICE:-jira-mcp-token}"
+SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
 
-echo "Storing scoped Jira API token in Keychain as service '${SERVICE}' (account: ${ACCOUNT})."
+if ! command -v docker >/dev/null 2>&1; then
+  echo "docker not found. Install Docker Desktop and enable MCP Toolkit." >&2
+  exit 1
+fi
+if ! docker mcp version >/dev/null 2>&1; then
+  echo "docker mcp unavailable. Enable MCP Toolkit in Docker Desktop, then re-run." >&2
+  exit 1
+fi
+
+echo "Storing scoped Jira API token as Docker MCP secret '${SECRET_NAME}'."
 echo "Paste the token from id.atlassian.com (Create API token with scopes)."
 echo "It will not be echoed."
 
-# Read via bash (not `security -w` prompt) so we can trim whitespace/newlines
-# before storing — a trailing newline makes every API call 401.
 token=""
 while [[ -z "$token" ]]; do
   read -r -s -p "Scoped API token: " token
   echo
-  # Trim leading/trailing whitespace including CR/LF from paste.
   token="${token#"${token%%[![:space:]]*}"}"
   token="${token%"${token##*[![:space:]]}"}"
   if [[ -z "$token" ]]; then
@@ -23,7 +29,11 @@ while [[ -z "$token" ]]; do
   fi
 done
 
-security add-generic-password -a "$ACCOUNT" -s "$SERVICE" -U -w "$token"
+# docker mcp secret set fails with Keychain -25299 if the item already exists.
+if docker mcp secret ls 2>/dev/null | grep -Fq "$SECRET_NAME"; then
+  docker mcp secret rm "$SECRET_NAME" >/dev/null
+fi
+printf '%s' "$token" | docker mcp secret set "$SECRET_NAME"
 unset token
 
-echo "Stored (${SERVICE}). On first MCP launch, allow Keychain access when macOS prompts."
+echo "Stored (${SECRET_NAME}). Injected only into the MCP gateway → container boundary."
