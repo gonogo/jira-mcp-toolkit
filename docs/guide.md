@@ -123,6 +123,8 @@ cd ~/path/to/jira-mcp-toolkit
 ./scripts/macos/setup.sh
 ```
 
+**Python 3** must be installed on macOS. The script uses it to configure Docker MCP profiles and to edit JSON config files safely.
+
 Setup is an interactive wizard that runs in your terminal and walks through numbered steps. How to answer its prompts:
 
 - Where a value appears in **[brackets]**, press **Enter** to keep that default. Only type a new value if you need something different.
@@ -155,9 +157,7 @@ cd C:\path\to\jira-mcp-toolkit
 .\scripts\windows\setup.ps1
 ```
 
-The steps and the wizard work the same as on macOS, including the Cloud ID lookup and the scoped-token guidance. The token goes into **Docker MCP secrets**, and agents launch Jira through `docker mcp gateway run`.
-
-**Python 3** must be installed. The script uses it to configure Docker MCP profiles and to edit JSON config files safely. JSON is the text format these config files use, and editing it with a proper parser avoids breaking the file with a misplaced comma or bracket.
+The steps and the wizard work the same as on macOS, including the Cloud ID lookup and the scoped-token guidance. The token goes into **Docker MCP secrets**, and agents launch Jira through `docker mcp gateway run`. Windows setup is pure PowerShell — you do not need Python.
 
 If you get an error saying scripts can't run, your PowerShell **execution policy** may be blocking it. That's a Windows setting that controls whether scripts are allowed to run. Check your organisation's guidance before changing it.
 
@@ -284,7 +284,7 @@ kontext doctor
 | Empty results or permission errors on search/get | The token may be missing `read:jira-work`, or your Atlassian user may lack the **Browse Projects** permission on that project. Check the scopes and the project filter. |
 | Missing Docker MCP secret | From the repo root, run `./scripts/macos/store-token.sh` (macOS) or `.\scripts\windows\store-token.ps1` (Windows), or just run setup again. Confirm with `docker mcp secret ls`. |
 | `could not store secret` / Keychain `-25299` (item already exists) | Docker MCP Toolkit stores secrets in the OS key store, and `secret set` fails if the name already exists. Setup and `store-token` remove the old secret before setting a new one. Manual workaround: run `docker mcp secret rm jira-mcp-atlassian.api_token`, then store it again. |
-| Profile missing / wrong tools | Re-run setup, or run `python3 scripts/configure-docker-mcp.py …` with the same URL, email and filter flags. Check with `docker mcp profile show jira_readonly` (or `jira`). |
+| Profile missing / wrong tools | Re-run setup, or re-run the platform configure helper with the same URL, email and filter flags: macOS `python3 scripts/configure-docker-mcp.py …`, Windows `.\scripts\windows\configure-docker-mcp.ps1 …`. Check with `docker mcp profile show jira_readonly` (or `jira`). |
 | Cloud ID lookup failed during setup | Open `https://<your-site>.atlassian.net/_edge/tenant_info` in a browser, copy the `cloudId` UUID, and paste it when setup asks. |
 | Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` |
 | You want to undo a merge | Next to each config file there's a backup named like `mcp.json.bak.<timestamp>`. Copy it back over the config file, for example `cp ~/.cursor/mcp.json.bak.20261210-164800 ~/.cursor/mcp.json` |

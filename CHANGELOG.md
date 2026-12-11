@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Readonly profile now allowlists Development panel tools (`jira_get_issue_development_info`, `jira_get_issues_development_info`) plus `jira_search_fields` and `jira_get_project_versions`. Write profile includes the same read tools as a superset. Existing installs must re-run setup (or `configure-docker-mcp.py`) to refresh local Docker MCP allowlists.
+- Readonly profile now allowlists Development panel tools (`jira_get_issue_development_info`, `jira_get_issues_development_info`) plus `jira_search_fields` and `jira_get_project_versions`. Write profile includes the same read tools as a superset. Existing installs must re-run setup (or `configure-docker-mcp.py` / `scripts/windows/configure-docker-mcp.ps1`) to refresh local Docker MCP allowlists.
+- Windows setup and smoke-verify no longer require Python; Docker MCP configure and MCP JSON merge run as native PowerShell helpers under `scripts/windows/`.
 
 ### Notes
 
 - Smoke: `jira_readonly` dry-run lists six tools; `jira_search_fields` and `jira_get_project_versions` succeed. `/rest/dev-status` may still 401 with scoped gateway tokens — see guide “Development panel and scoped tokens”.
+- macOS setup still needs Python 3; keep the Python and PowerShell helpers in step (see `AGENTS.md`).
 
 ## [1.0.0] - 2026-12-11
 

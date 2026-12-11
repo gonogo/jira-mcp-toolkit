@@ -469,25 +469,19 @@ Write-Ok ("Agents: {0}" -f ($agentSummary -join " "))
 # --- 6. Profiles + agent configs ---
 Show-Step 6 "Docker MCP profiles + agent configs"
 
-$py = Get-Command python -ErrorAction SilentlyContinue
-if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
-if (-not $py) {
-    throw "Python is required to configure Docker MCP profiles and merge MCP config. Install Python 3 and re-run."
+$configureScript = Join-Path $Root "scripts\windows\configure-docker-mcp.ps1"
+$mergeScript = Join-Path $Root "scripts\windows\Merge-Mcp.ps1"
+$cfgArgs = @{
+    RepoRoot        = $Root
+    JiraUrl         = $JiraUrl
+    JiraUsername    = $JiraUsername
+    ProjectsFilter  = $JiraProjectsFilter
+    SyncSibling     = $true
 }
-
-$cfgArgs = @(
-    (Join-Path $Root "scripts\configure-docker-mcp.py"),
-    "--repo-root", $Root,
-    "--jira-url", $JiraUrl,
-    "--jira-username", $JiraUsername,
-    "--projects-filter", $JiraProjectsFilter,
-    "--sync-sibling"
-)
-if ($installReadonly) { $cfgArgs += "--readonly" }
-if ($installWrite) { $cfgArgs += "--write" }
+if ($installReadonly) { $cfgArgs["Readonly"] = $true }
+if ($installWrite) { $cfgArgs["Write"] = $true }
 Write-Info "Configuring Docker MCP profiles…"
-& $py.Source @cfgArgs
-if ($LASTEXITCODE -ne 0) { throw "configure-docker-mcp.py failed." }
+& $configureScript @cfgArgs
 Write-Ok "Docker MCP profiles ready"
 
 $entries = @{}
@@ -504,52 +498,83 @@ if ($installWrite) {
     }
 }
 
+function Write-JsonFileUtf8NoBom([string]$Path, $Object) {
+    $json = ConvertTo-Json -InputObject $Object -Depth 20
+    if (-not $json.EndsWith("`n")) { $json = $json + "`n" }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($Path, $json, $utf8NoBom)
+}
+
+function ConvertTo-HashtableLocal($InputObject) {
+    if ($null -eq $InputObject) { return $null }
+    if ($InputObject -is [hashtable]) { return $InputObject }
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        $h = @{}
+        foreach ($k in $InputObject.Keys) {
+            $h["$k"] = ConvertTo-HashtableLocal $InputObject[$k]
+        }
+        return $h
+    }
+    if ($InputObject -is [pscustomobject]) {
+        $h = @{}
+        foreach ($p in $InputObject.PSObject.Properties) {
+            $h[$p.Name] = ConvertTo-HashtableLocal $p.Value
+        }
+        return $h
+    }
+    if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [string]) {
+        $list = New-Object System.Collections.Generic.List[object]
+        foreach ($item in $InputObject) {
+            $list.Add((ConvertTo-HashtableLocal $item)) | Out-Null
+        }
+        return , $list.ToArray()
+    }
+    return $InputObject
+}
+
 $tmpEntriesBase = Join-Path $env:TEMP ("jira-mcp-toolkit-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
-ConvertTo-Json -InputObject $entries -Depth 8 | Set-Content -Path $tmpEntriesBase -Encoding UTF8
+Write-JsonFileUtf8NoBom -Path $tmpEntriesBase -Object $entries
 
 function Sync-SiblingEntry([string]$ConfigPath, [string]$ServersKey, [string]$EntriesPath) {
-    $code = @'
-import json, sys
-from pathlib import Path
-config_path = Path(sys.argv[1])
-servers_key = sys.argv[2]
-entries_path = Path(sys.argv[3])
-pair = {
-    "jira-readonly": {
-        "command": "docker",
-        "args": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
-    },
-    "jira": {
-        "command": "docker",
-        "args": ["mcp", "gateway", "run", "--profile", "jira"],
-    },
-}
-entries = json.loads(entries_path.read_text(encoding="utf-8"))
-if not config_path.exists():
-    sys.exit(0)
-try:
-    config = json.loads(config_path.read_text(encoding="utf-8") or "{}")
-except Exception:
-    sys.exit(0)
-servers = config.get(servers_key) or {}
-if not isinstance(servers, dict):
-    sys.exit(0)
-synced = []
-for name, desired in pair.items():
-    if name in entries:
-        continue
-    sibling = servers.get(name)
-    if not isinstance(sibling, dict):
-        continue
-    entries[name] = dict(desired)
-    synced.append(name)
-entries_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
-if synced:
-    print(",".join(synced))
-'@
-    $out = & $py.Source -c $code $ConfigPath $ServersKey $EntriesPath 2>$null
-    if ($LASTEXITCODE -eq 0 -and $out) { return [string]$out }
-    return $null
+    $pair = @{
+        "jira-readonly" = @{
+            command = "docker"
+            args    = @("mcp", "gateway", "run", "--profile", "jira_readonly")
+        }
+        "jira" = @{
+            command = "docker"
+            args    = @("mcp", "gateway", "run", "--profile", "jira")
+        }
+    }
+    try {
+        $entriesText = [System.IO.File]::ReadAllText($EntriesPath).Trim()
+        if (-not $entriesText) { return $null }
+        $entriesObj = ConvertTo-HashtableLocal ($entriesText | ConvertFrom-Json)
+        if ($entriesObj -isnot [hashtable]) { return $null }
+        if (-not (Test-Path -LiteralPath $ConfigPath)) { return $null }
+        $configText = [System.IO.File]::ReadAllText($ConfigPath).Trim()
+        if (-not $configText) { return $null }
+        $configObj = ConvertTo-HashtableLocal ($configText | ConvertFrom-Json)
+        if ($configObj -isnot [hashtable]) { return $null }
+        $servers = $null
+        if ($configObj.ContainsKey($ServersKey)) { $servers = $configObj[$ServersKey] }
+        if ($null -eq $servers) { $servers = @{} }
+        if ($servers -isnot [hashtable]) { return $null }
+        $synced = New-Object System.Collections.Generic.List[string]
+        foreach ($name in @($pair.Keys)) {
+            if ($entriesObj.ContainsKey($name)) { continue }
+            if (-not $servers.ContainsKey($name)) { continue }
+            $sibling = $servers[$name]
+            if ($sibling -isnot [hashtable]) { continue }
+            $entriesObj[$name] = $pair[$name]
+            $synced.Add($name) | Out-Null
+        }
+        if ($synced.Count -eq 0) { return $null }
+        Write-JsonFileUtf8NoBom -Path $EntriesPath -Object $entriesObj
+        return ($synced -join ",")
+    } catch {
+        return $null
+    }
 }
 
 function Invoke-Merge([string]$Label, [string]$ConfigPath, [string]$ServersKey, [switch]$VscodeStdio) {
@@ -560,16 +585,13 @@ function Invoke-Merge([string]$Label, [string]$ConfigPath, [string]$ServersKey, 
         if ($synced) {
             Write-Info ("Also syncing sibling agent entry: {0}" -f ($synced -replace ',', ', '))
         }
-        $merge = Join-Path $Root "scripts\merge-mcp.py"
-        $argsList = @(
-            $merge,
-            "--config", $ConfigPath,
-            "--servers-key", $ServersKey,
-            "--entries", $entriesForMerge
-        )
-        if ($VscodeStdio) { $argsList += "--vscode-stdio" }
-        & $py.Source @argsList
-        if ($LASTEXITCODE -ne 0) { throw "merge-mcp.py failed for $ConfigPath" }
+        $mergeArgs = @{
+            Config     = $ConfigPath
+            ServersKey = $ServersKey
+            Entries    = $entriesForMerge
+        }
+        if ($VscodeStdio) { $mergeArgs["VscodeStdio"] = $true }
+        & $mergeScript @mergeArgs
         Write-Ok "$Label config updated"
     } finally {
         Remove-Item -Force $entriesForMerge -ErrorAction SilentlyContinue

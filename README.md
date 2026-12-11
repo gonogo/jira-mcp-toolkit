@@ -34,7 +34,7 @@ Available releases: [Releases](https://github.com/gonogo/jira-mcp-toolkit/releas
 ## Prerequisites
 
 - **Docker Desktop** with **MCP Toolkit** enabled. Running `docker mcp version` in a terminal must work.
-- **Python 3**. Setup uses it to edit your agents' JSON config files safely, so a stray comma or bracket can't break them.
+- **Python 3** (macOS only). The macOS setup script uses it to edit agent JSON config files safely. Windows setup is pure PowerShell and does not need Python.
 - A **scoped** Atlassian API token (see below).
 
 You can check the Docker part like this:
@@ -104,11 +104,12 @@ Setup asks you for each of these. If you just press Enter, you get the defaults 
 ```
 VERSION                    Toolkit SemVer (printed by setup / smoke-verify)
 CHANGELOG.md               Release notes
+AGENTS.md                  Maintainer notes (keep Python/PowerShell helpers in sync)
 templates/docker-mcp/      Server YAML + example gateway agent entries
-scripts/configure-docker-mcp.py   Install YAML + upsert Docker MCP profiles
+scripts/configure-docker-mcp.py   Install YAML + upsert Docker MCP profiles (macOS)
+scripts/merge-mcp.py       Safely merges into mcp.json / .claude.json (macOS)
 scripts/macos/             setup, store-token
-scripts/windows/           PowerShell equivalents + smoke-verify
-scripts/merge-mcp.py       Safely merges into mcp.json / .claude.json
+scripts/windows/           setup, store-token, smoke-verify, configure + merge helpers
 scripts/smoke-verify.sh    Post-setup checks (macOS-oriented)
 docs/guide.md              Plain-English guide
 docs/releasing.md          How to cut a GitHub Release
