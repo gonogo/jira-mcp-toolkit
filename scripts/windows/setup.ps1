@@ -2,6 +2,8 @@
 $ErrorActionPreference = "Stop"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$VersionFile = Join-Path $Root "VERSION"
+$ToolkitVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "unknown" }
 $Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b" }
 $DefaultSiteUrl = "https://eaflood.atlassian.net"
 $DefaultFilter = "SUB"
@@ -31,6 +33,7 @@ function Show-Banner {
     Write-Color "┌──────────────────────────────────────────────┐" Cyan
     Write-Color "│  jira-mcp-toolkit setup  (Windows)           │" Cyan
     Write-Color "└──────────────────────────────────────────────┘" Cyan
+    Write-Color "Version: v$ToolkitVersion" DarkGray
     Write-Color "Repo: $Root" DarkGray
     Write-Host ""
     Write-Color "Press Enter to keep values shown in [brackets]." DarkGray

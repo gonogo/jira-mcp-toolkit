@@ -17,6 +17,20 @@ A few terms you'll see throughout:
 
 This repo stands alone. It doesn't change any of your other projects.
 
+## Install a release
+
+Prefer a **tagged GitHub Release** over floating `main`, so everyone on your team runs the same known-good toolkit version.
+
+```bash
+git clone git@github.com:gonogo/jira-mcp-toolkit.git
+cd jira-mcp-toolkit
+git checkout v1.0.0   # or another release tag from the Releases page
+```
+
+Then continue with [Quick start](#quick-start) below. Setup prints `Version: v…` at the start so you can confirm which release you are running.
+
+See [Releases](https://github.com/gonogo/jira-mcp-toolkit/releases) for available tags. Maintainers: [docs/releasing.md](docs/releasing.md).
+
 ## Prerequisites
 
 - **Docker Desktop** with **MCP Toolkit** enabled. Running `docker mcp version` in a terminal must work.
@@ -88,13 +102,16 @@ Setup asks you for each of these. If you just press Enter, you get the defaults 
 ## Layout
 
 ```
-templates/docker-mcp/     Server YAML + example gateway agent entries
+VERSION                    Toolkit SemVer (printed by setup / smoke-verify)
+CHANGELOG.md               Release notes
+templates/docker-mcp/      Server YAML + example gateway agent entries
 scripts/configure-docker-mcp.py   Install YAML + upsert Docker MCP profiles
 scripts/macos/             setup, store-token
 scripts/windows/           PowerShell equivalents + smoke-verify
 scripts/merge-mcp.py       Safely merges into mcp.json / .claude.json
 scripts/smoke-verify.sh    Post-setup checks (macOS-oriented)
 docs/guide.md              Plain-English guide
+docs/releasing.md          How to cut a GitHub Release
 ```
 
 Some notes on the layout:
@@ -115,6 +132,8 @@ See **[docs/guide.md](docs/guide.md)** for:
 - using Kontext (watch first, then enforce)
 - why the Docker image is pinned
 - fixing common problems
+
+Maintainers cutting a new tag: **[docs/releasing.md](docs/releasing.md)**.
 
 ## Safety model (short)
 

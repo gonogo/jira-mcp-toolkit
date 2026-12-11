@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TOOLKIT_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo "unknown")"
 IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
 SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
 SERVER_YAML="$ROOT/templates/docker-mcp/jira-mcp-atlassian.yaml"
@@ -12,7 +13,7 @@ pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; FAIL=1; }
 info() { echo "INFO  $*"; }
 
-echo "=== jira-mcp-toolkit smoke verify ==="
+echo "=== jira-mcp-toolkit smoke verify (v${TOOLKIT_VERSION}) ==="
 echo
 
 # 1) No plaintext token patterns in managed configs

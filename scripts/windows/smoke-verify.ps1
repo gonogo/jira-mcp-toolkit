@@ -1,6 +1,8 @@
 # Non-interactive smoke checks after setup (Windows).
 $ErrorActionPreference = "Continue"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$VersionFile = Join-Path $Root "VERSION"
+$ToolkitVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "unknown" }
 $Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b" }
 $SecretName = if ($env:JIRA_MCP_SECRET_NAME) { $env:JIRA_MCP_SECRET_NAME } else { "jira-mcp-atlassian.api_token" }
 $ServerYaml = Join-Path $Root "templates\docker-mcp\jira-mcp-atlassian.yaml"
@@ -10,7 +12,7 @@ function Pass([string]$Msg) { Write-Host "PASS  $Msg" }
 function Fail([string]$Msg) { Write-Host "FAIL  $Msg"; $script:Fail = 1 }
 function Info([string]$Msg) { Write-Host "INFO  $Msg" }
 
-Write-Host "=== jira-mcp-toolkit smoke verify ==="
+Write-Host "=== jira-mcp-toolkit smoke verify (v$ToolkitVersion) ==="
 Write-Host ""
 
 function Get-Python {

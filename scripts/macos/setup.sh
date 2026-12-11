@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TOOLKIT_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo "unknown")"
 IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
 DEFAULT_SITE_URL="https://eaflood.atlassian.net"
 DEFAULT_FILTER="SUB"
@@ -41,6 +42,7 @@ banner() {
   echo "${C_BOLD}${C_CYAN}┌──────────────────────────────────────────────┐${C_RESET}"
   echo "${C_BOLD}${C_CYAN}│  jira-mcp-toolkit setup  (macOS)             │${C_RESET}"
   echo "${C_BOLD}${C_CYAN}└──────────────────────────────────────────────┘${C_RESET}"
+  echo "${C_DIM}Version: v${TOOLKIT_VERSION}${C_RESET}"
   echo "${C_DIM}Repo: $ROOT${C_RESET}"
   echo
   echo "${C_DIM}Press Enter to keep values shown in [brackets].${C_RESET}"

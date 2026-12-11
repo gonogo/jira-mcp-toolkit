@@ -442,6 +442,8 @@ Update when **any** of these is true:
 
 6. **Commit the pin change on its own.** Make it a separate git commit with no other changes, so that if the new image misbehaves you can undo it cleanly with `git revert`.
 
+7. **Bump the toolkit version and ship a release.** After the pin is committed, bump SemVer in `VERSION` (usually a **patch**), update `CHANGELOG.md`, and publish a GitHub Release so other users can install a tag that freezes the new digest. See [Releasing](releasing.md).
+
 If you only want to **try out** a version temporarily, you can set the `MCP_ATLASSIAN_IMAGE` environment variable when running setup. Setup uses it for `docker pull` and as the smoke-check default. For example:
 
 ```bash
