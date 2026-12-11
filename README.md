@@ -1,8 +1,8 @@
 # jira-mcp-toolkit
 
-A private toolkit that lets your AI coding assistants (often called "agents") read and, if you allow it, update Jira safely from your own machine.
+A toolkit that lets your AI coding agents read and, if you allow it, update Jira safely from your own machine. Jira keys are encrypted and stored securely, out of reach from the agent.
 
-Here is the short version of how it works. Your **scoped** Atlassian API token is stored as a **Docker MCP Toolkit secret**, not in a config file. Your agents reach Jira through `docker mcp gateway run`, and only that command passes the secret into the container where the Jira server runs. By default an agent can only search for tickets and read them. Write access is optional. You can set this up for Cursor, Claude Code, VS Code, or any mix of them, and you can add [Kontext](https://kontext.security) for extra guardrails.
+How it works. Your **scoped** Atlassian API token is stored as a **Docker MCP Toolkit secret**, not in a config file. Your agents reach Jira through `docker mcp gateway run`, and only that command passes the secret into the container where the Jira server runs. By default an agent can only search for tickets and read them. Write access is optional. You can set this up for Cursor, Claude Code, VS Code, or any mix of them, and you can add [Kontext](https://kontext.security) for extra guardrails.
 
 A few terms you'll see throughout:
 
@@ -19,7 +19,7 @@ This repo stands alone. It doesn't change any of your other projects.
 
 ## Install a release
 
-Prefer a **tagged GitHub Release** over floating `main`, so everyone on your team runs the same known-good toolkit version.
+Install from a **release** rather than the latest `main` branch. A release is a named, tested snapshot of this toolkit (for example `v1.0.0`). That way everyone on your team runs the same version.
 
 ```bash
 git clone git@github.com:gonogo/jira-mcp-toolkit.git
@@ -27,9 +27,9 @@ cd jira-mcp-toolkit
 git checkout v1.0.0   # or another release tag from the Releases page
 ```
 
-Then continue with [Quick start](#quick-start) below. Setup prints `Version: v…` at the start so you can confirm which release you are running.
+Then continue with [Quick start](#quick-start) below. When setup starts, it prints `Version: v…` so you can check you're on the release you expected.
 
-See [Releases](https://github.com/gonogo/jira-mcp-toolkit/releases) for available tags. Maintainers: [docs/releasing.md](docs/releasing.md).
+Available releases: [Releases](https://github.com/gonogo/jira-mcp-toolkit/releases). Maintainers cutting a new one: [docs/releasing.md](docs/releasing.md).
 
 ## Prerequisites
 
