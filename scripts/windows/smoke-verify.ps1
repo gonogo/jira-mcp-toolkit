@@ -15,10 +15,53 @@ function Info([string]$Msg) { Write-Host "INFO  $Msg" }
 Write-Host "=== jira-mcp-toolkit smoke verify (v$ToolkitVersion) ==="
 Write-Host ""
 
-function Get-Python {
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
-    return $py
+function ConvertTo-HashtableLocal($InputObject) {
+    if ($null -eq $InputObject) { return $null }
+    if ($InputObject -is [hashtable]) { return $InputObject }
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        $h = @{}
+        foreach ($k in $InputObject.Keys) {
+            $h["$k"] = ConvertTo-HashtableLocal $InputObject[$k]
+        }
+        return $h
+    }
+    if ($InputObject -is [pscustomobject]) {
+        $h = @{}
+        foreach ($p in $InputObject.PSObject.Properties) {
+            $h[$p.Name] = ConvertTo-HashtableLocal $p.Value
+        }
+        return $h
+    }
+    if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [string]) {
+        $list = New-Object System.Collections.Generic.List[object]
+        foreach ($item in $InputObject) {
+            $list.Add((ConvertTo-HashtableLocal $item)) | Out-Null
+        }
+        return , $list.ToArray()
+    }
+    return $InputObject
+}
+
+function Read-AgentConfig([string]$Path) {
+    try {
+        $text = [System.IO.File]::ReadAllText($Path).Trim()
+        if (-not $text) { return @{} }
+        $obj = ConvertTo-HashtableLocal ($text | ConvertFrom-Json)
+        if ($obj -isnot [hashtable]) { return @{} }
+        return $obj
+    } catch {
+        return @{}
+    }
+}
+
+function Get-ServersMap($ConfigObj) {
+    if ($ConfigObj.ContainsKey("mcpServers") -and $ConfigObj["mcpServers"] -is [hashtable]) {
+        return $ConfigObj["mcpServers"]
+    }
+    if ($ConfigObj.ContainsKey("servers") -and $ConfigObj["servers"] -is [hashtable]) {
+        return $ConfigObj["servers"]
+    }
+    return @{}
 }
 
 function Test-NoToken([string]$Path) {
@@ -26,28 +69,28 @@ function Test-NoToken([string]$Path) {
         Info "skip missing: $Path"
         return
     }
-    $py = Get-Python
-    if (-not $py) {
-        Info "Python missing — skip JSON token scan for $Path"
-        return
+    $data = Read-AgentConfig -Path $Path
+    $servers = Get-ServersMap -ConfigObj $data
+    $bad = $false
+    foreach ($name in @("jira", "jira-readonly")) {
+        if (-not $servers.ContainsKey($name)) { continue }
+        $entry = $servers[$name]
+        if ($entry -isnot [hashtable]) { continue }
+        $envMap = $null
+        if ($entry.ContainsKey("env")) { $envMap = $entry["env"] }
+        if ($envMap -isnot [hashtable]) { continue }
+        foreach ($k in @($envMap.Keys)) {
+            $upper = "$k".ToUpperInvariant()
+            if ($upper -in @("JIRA_API_TOKEN", "ATLASSIAN_API_TOKEN")) {
+                $v = "$($envMap[$k])".Trim()
+                if ($v) {
+                    Write-Host ("{0}.env.{1} is set in config" -f $name, $k)
+                    $bad = $true
+                }
+            }
+        }
     }
-    $code = @'
-import json, sys
-path = sys.argv[1]
-data = json.load(open(path, encoding="utf-8"))
-servers = data.get("mcpServers") or data.get("servers") or {}
-for name, entry in servers.items():
-    if name not in ("jira", "jira-readonly"):
-        continue
-    env = (entry or {}).get("env") or {}
-    for k, v in env.items():
-        if k.upper() in ("JIRA_API_TOKEN", "ATLASSIAN_API_TOKEN") and str(v).strip():
-            print(f"{name}.env.{k} is set in config")
-            sys.exit(1)
-sys.exit(0)
-'@
-    & $py.Source -c $code $Path
-    if ($LASTEXITCODE -eq 0) { Pass "no plaintext Jira token in $Path" }
+    if (-not $bad) { Pass "no plaintext Jira token in $Path" }
     else { Fail "plaintext token risk in $Path" }
 }
 
@@ -57,43 +100,50 @@ Test-NoToken (Join-Path $env:APPDATA "Code\User\mcp.json")
 
 function Test-GatewayLaunch([string]$Path) {
     if (-not (Test-Path $Path)) { return }
-    $py = Get-Python
-    if (-not $py) {
-        Info "Python missing — skip gateway launch check for $Path"
-        return
+    $data = Read-AgentConfig -Path $Path
+    $servers = Get-ServersMap -ConfigObj $data
+    $expected = @{
+        "jira-readonly" = @("mcp", "gateway", "run", "--profile", "jira_readonly")
+        "jira"          = @("mcp", "gateway", "run", "--profile", "jira")
     }
-    $code = @'
-import json, sys
-path = sys.argv[1]
-data = json.load(open(path, encoding="utf-8"))
-servers = data.get("mcpServers") or data.get("servers") or {}
-bad = []
-checked = 0
-expected = {
-    "jira-readonly": ["mcp", "gateway", "run", "--profile", "jira_readonly"],
-    "jira": ["mcp", "gateway", "run", "--profile", "jira"],
-}
-for name, want_args in expected.items():
-    entry = servers.get(name)
-    if not isinstance(entry, dict):
-        continue
-    checked += 1
-    cmd = str(entry.get("command") or "")
-    args = entry.get("args") or []
-    if cmd != "docker" or list(args) != want_args:
-        bad.append(f"{name}: command={cmd!r} args={args!r}")
-    if entry.get("env"):
-        bad.append(f"{name}: unexpected env block")
-if checked and bad:
-    print("; ".join(bad))
-    sys.exit(1)
-sys.exit(0)
-'@
-    & $py.Source -c $code $Path
-    if ($LASTEXITCODE -eq 0) {
-        Pass "agent entries use docker mcp gateway run in $Path (or no jira entries)"
-    } else {
+    $bad = New-Object System.Collections.Generic.List[string]
+    $checked = 0
+    foreach ($name in @($expected.Keys)) {
+        if (-not $servers.ContainsKey($name)) { continue }
+        $entry = $servers[$name]
+        if ($entry -isnot [hashtable]) { continue }
+        $checked++
+        $cmd = ""
+        if ($entry.ContainsKey("command")) { $cmd = "$($entry['command'])" }
+        $argsList = @()
+        if ($entry.ContainsKey("args") -and $null -ne $entry["args"]) {
+            $argsList = @($entry["args"] | ForEach-Object { "$_" })
+        }
+        $want = $expected[$name]
+        $argsMatch = ($argsList.Count -eq $want.Count)
+        if ($argsMatch) {
+            for ($i = 0; $i -lt $want.Count; $i++) {
+                if ($argsList[$i] -ne $want[$i]) { $argsMatch = $false; break }
+            }
+        }
+        if ($cmd -ne "docker" -or -not $argsMatch) {
+            $bad.Add(("{0}: command={1} args=[{2}]" -f $name, $cmd, ($argsList -join ", "))) | Out-Null
+        }
+        if ($entry.ContainsKey("env") -and $null -ne $entry["env"]) {
+            $envVal = $entry["env"]
+            $hasEnv = $false
+            if ($envVal -is [hashtable] -and $envVal.Count -gt 0) { $hasEnv = $true }
+            elseif ($envVal -is [pscustomobject] -and @($envVal.PSObject.Properties).Count -gt 0) { $hasEnv = $true }
+            if ($hasEnv) {
+                $bad.Add(("{0}: unexpected env block" -f $name)) | Out-Null
+            }
+        }
+    }
+    if ($checked -gt 0 -and $bad.Count -gt 0) {
+        Write-Host ($bad -join "; ")
         Fail "jira agent entries must be docker mcp gateway run --profile … in $Path"
+    } else {
+        Pass "agent entries use docker mcp gateway run in $Path (or no jira entries)"
     }
 }
 
@@ -151,7 +201,7 @@ if (Get-Command kontext -ErrorAction SilentlyContinue) {
 Write-Host ""
 if ($Fail -eq 0) {
     Write-Host "Smoke verify finished with no failures."
-    Write-Host "In your agent(s), confirm only the enabled Jira tools appear for jira-readonly / jira."
+    Write-Host "In your agent(s), confirm jira-readonly shows search, get issue, Development panel, fields, and versions (no writes)."
     exit 0
 }
 Write-Host "Smoke verify reported failures."

@@ -52,6 +52,14 @@ tools:
     description: Search Jira issues with JQL
   - name: jira_get_issue
     description: Get a Jira issue by key
+  - name: jira_get_issue_development_info
+    description: Get Development panel PRs, branches, and commits for an issue
+  - name: jira_get_issues_development_info
+    description: Batch Development panel info for multiple issues
+  - name: jira_search_fields
+    description: Search Jira field definitions by keyword
+  - name: jira_get_project_versions
+    description: List fix versions for a Jira project
   - name: jira_create_issue
     description: Create a Jira issue
   - name: jira_update_issue

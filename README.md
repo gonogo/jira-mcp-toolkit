@@ -2,7 +2,7 @@
 
 A toolkit that lets your AI coding agents read and, if you allow it, update Jira safely from your own machine. Jira keys are encrypted and stored securely, out of reach from the agent.
 
-How it works. Your **scoped** Atlassian API token is stored as a **Docker MCP Toolkit secret**, not in a config file. Your agents reach Jira through `docker mcp gateway run`, and only that command passes the secret into the container where the Jira server runs. By default an agent can only search for tickets and read them. Write access is optional. You can set this up for Cursor, Claude Code, VS Code, or any mix of them, and you can add [Kontext](https://kontext.security) for extra guardrails.
+How it works. Your **scoped** Atlassian API token is stored as a **Docker MCP Toolkit secret**, not in a config file. Your agents reach Jira through `docker mcp gateway run`, and only that command passes the secret into the container where the Jira server runs. By default an agent can search tickets, read them, and fetch Development panel / field / version metadata. Write access is optional. You can set this up for Cursor, Claude Code, VS Code, or any mix of them, and you can add [Kontext](https://kontext.security) for extra guardrails.
 
 A few terms you'll see throughout:
 
@@ -34,7 +34,7 @@ Available releases: [Releases](https://github.com/gonogo/jira-mcp-toolkit/releas
 ## Prerequisites
 
 - **Docker Desktop** with **MCP Toolkit** enabled. Running `docker mcp version` in a terminal must work.
-- **Python 3**. Setup uses it to edit your agents' JSON config files safely, so a stray comma or bracket can't break them.
+- **Python 3** (macOS only). The macOS setup script uses it to edit agent JSON config files safely. Windows setup is pure PowerShell and does not need Python.
 - A **scoped** Atlassian API token (see below).
 
 You can check the Docker part like this:
@@ -94,7 +94,7 @@ Setup asks you for each of these. If you just press Enter, you get the defaults 
 | Site URL (browser) | `https://eaflood.atlassian.net` |
 | `JIRA_URL` (Docker MCP profile config) | `https://api.atlassian.com/ex/jira/<cloudId>` (resolved from the site) |
 | `JIRA_PROJECTS_FILTER` | `SUB` |
-| Readonly tools | `jira_search`, `jira_get_issue` |
+| Readonly tools | `jira_search`, `jira_get_issue`, `jira_get_issue_development_info`, `jira_get_issues_development_info`, `jira_search_fields`, `jira_get_project_versions` |
 | Write tools (opt-in) | plus create / update / comment / transition |
 
 `JIRA_PROJECTS_FILTER` limits the agent to the Jira projects you list. A project is identified by its **project key**, the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`. "Transition" means moving a ticket through its workflow, for example from "To Do" to "In Progress".
@@ -104,11 +104,12 @@ Setup asks you for each of these. If you just press Enter, you get the defaults 
 ```
 VERSION                    Toolkit SemVer (printed by setup / smoke-verify)
 CHANGELOG.md               Release notes
+AGENTS.md                  Maintainer notes (keep Python/PowerShell helpers in sync)
 templates/docker-mcp/      Server YAML + example gateway agent entries
-scripts/configure-docker-mcp.py   Install YAML + upsert Docker MCP profiles
+scripts/configure-docker-mcp.py   Install YAML + upsert Docker MCP profiles (macOS)
+scripts/merge-mcp.py       Safely merges into mcp.json / .claude.json (macOS)
 scripts/macos/             setup, store-token
-scripts/windows/           PowerShell equivalents + smoke-verify
-scripts/merge-mcp.py       Safely merges into mcp.json / .claude.json
+scripts/windows/           setup, store-token, smoke-verify, configure + merge helpers
 scripts/smoke-verify.sh    Post-setup checks (macOS-oriented)
 docs/guide.md              Plain-English guide
 docs/releasing.md          How to cut a GitHub Release
