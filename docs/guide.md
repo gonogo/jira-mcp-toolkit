@@ -10,7 +10,7 @@ In this repo the AI app doesn't start the Jira server directly. It starts the **
 
 1. **Your scoped Atlassian API token never sits in a plain-text config file.** A **scoped API token** is a long secret string limited to the permissions you choose. Anyone who has it can act as you in Jira, within those permissions. The token is stored as a **Docker MCP Toolkit secret** called `jira-mcp-atlassian.api_token`. A secret is a value Docker MCP Toolkit keeps outside your config files and hands only to the container that needs it. The **MCP Gateway** (`docker mcp gateway run`) passes it into the container when the container starts. Your AI app never sees the token, and the token never shows up in the app's own environment.
 2. **The MCP server runs inside a Docker container that the gateway manages.** The container uses a **pinned** image digest, a fixed fingerprint of the exact image contents. An `allowHosts` rule means it can only make network connections to `api.atlassian.com:443` (port 443 is HTTPS). The gateway also applies `no-new-privileges`, which stops processes in the container from gaining extra permissions, and caps CPU and memory. See [Gateway container hardening](#gateway-container-hardening) for exactly what is and isn't applied.
-3. **Only a short list of tools is switched on.** This is called an **allowlist**: everything is blocked unless it's explicitly allowed. The filtering happens twice. First, the `ENABLED_TOOLS` setting inside `sooperset/mcp-atlassian` (the Jira MCP server) controls which tools the server offers. Second, each Docker MCP profile has its own tool allowlist. By default the assistant can only search for issues and read them.
+3. **Only a short list of tools is switched on.** This is called an **allowlist**: everything is blocked unless it's explicitly allowed. The filtering happens twice. First, the `ENABLED_TOOLS` setting inside `sooperset/mcp-atlassian` (the Jira MCP server) controls which tools the server offers. Second, each Docker MCP profile has its own tool allowlist. By default the assistant can search for issues, read them, and fetch Development panel (linked PRs/branches), field definitions, and project versions.
 
 It's **local**. Everything runs on your own computer, not through a hosted cloud service.
 
@@ -20,7 +20,7 @@ It's **local**. Everything runs on your own computer, not through a hosted cloud
 
 | Piece | What it does |
 |---|---|
-| `jira-readonly` (default) | An MCP server entry that can only search for issues and open them. It can't change anything. Agent key `jira-readonly` → Docker MCP profile `jira_readonly`. |
+| `jira-readonly` (default) | An MCP server entry that can search for issues, open them, and read Development panel / fields / versions. It can't change anything. Agent key `jira-readonly` → Docker MCP profile `jira_readonly`. |
 | `jira` (you choose to add it) | A second MCP server entry that can also create and update issues, add comments, and **transition** issues. Transitioning means moving an issue through its workflow, for example from "To Do" to "In Progress". Agent key `jira` → Docker MCP profile `jira`. |
 | Docker MCP secret | Stores your token as `jira-mcp-atlassian.api_token`. The token is never written into config files. |
 | Docker MCP Gateway | Agents run `docker mcp gateway run --profile …`. The gateway starts the pinned container and injects the secret. |
@@ -82,7 +82,7 @@ Use **classic** scopes:
 
 | Profile you install | Classic scopes | What they allow |
 |---|---|---|
-| `jira-readonly` (default) | `read:jira-work`, `read:jira-user` | Search/get issues; `read:jira-user` is required for `/myself` auth checks (setup + MCP) |
+| `jira-readonly` (default) | `read:jira-work`, `read:jira-user` | Search/get issues, Development panel, fields, versions; `read:jira-user` is required for `/myself` auth checks (setup + MCP) |
 | `jira` (writes) or **both** | `read:jira-work`, `write:jira-work`, `read:jira-user` | Above, plus create/update issues, comments, and transitions |
 
 `/myself` is a Jira API endpoint that returns the user record for whoever the credentials belong to. Both setup and the MCP server call it to check that your email and token work, which is why `read:jira-user` is needed even for read-only use.
@@ -204,7 +204,7 @@ Some setup work happens **only once**, whichever apps you pick: pulling the Dock
 
 ## Start read-only, add writes only if you need them
 
-Start with **`jira-readonly`**. It covers everyday questions like "find the ticket about the login bug" or "what does SUB-123 say?".
+Start with **`jira-readonly`**. It covers everyday questions like "find the ticket about the login bug" or "what does SUB-123 say?", plus Development panel / field / version lookups when those APIs succeed for your token.
 
 Install the **`jira`** profile (the one that can make changes) only when you actually need the assistant to create or edit issues. Even then:
 
@@ -320,9 +320,9 @@ These are **smoke checks**: quick, basic tests to confirm nothing is obviously b
    docker mcp gateway run --profile jira_readonly --dry-run
    ```
 
-   You should see only the allowlisted Jira tools: two for readonly.
+   You should see only the allowlisted Jira tools: six for readonly (search, get issue, Development panel ×2, search fields, project versions).
 
-4. **In the AI app, look at the tools listed for each Jira server.** Only the allowlisted tools should appear. `jira-readonly` should show only the search and read tools.
+4. **In the AI app, look at the tools listed for each Jira server.** Only the allowlisted tools should appear. `jira-readonly` should show search, get issue, Development panel, fields, and versions — no write tools.
 5. **If you installed Kontext,** run `kontext doctor` and confirm it reports healthy.
 
 The repo also includes a script that automates some of these checks: `./scripts/smoke-verify.sh` on macOS, or `.\scripts\windows\smoke-verify.ps1` on Windows.
@@ -451,6 +451,16 @@ MCP_ATLASSIAN_IMAGE="ghcr.io/sooperset/mcp-atlassian:NEW_VERSION@sha256:1234abcd
 ```
 
 However, the gateway itself always uses the **authoritative pin**: the `image:` field in `templates/docker-mcp/jira-mcp-atlassian.yaml`. Put the digest-pinned value there before treating a version as the new default.
+
+---
+
+## Development panel and scoped tokens
+
+`jira-readonly` allowlists `jira_get_issue_development_info` and `jira_get_issues_development_info`. Those tools call Jira's undocumented Development panel API (`/rest/dev-status/…`).
+
+With this toolkit's default **scoped** token + Atlassian gateway URL (`api.atlassian.com/ex/jira/<cloudId>`), that endpoint may return **401 Unauthorized** (or an empty PR/branch list) even when `jira_search` / `jira_get_issue` work and the ticket shows linked GitHub PRs in the UI. `jira_search_fields` and `jira_get_project_versions` use ordinary Jira REST and are unaffected.
+
+If you need Development panel data and hit 401, that is an upstream auth/API limitation for scoped tokens on the plugin endpoint — not a missing tool on the allowlist. Omit `application_type` when calling (auto-discover); passing `GitHub` can skip discovery and return empty or error for "GitHub for Jira" Cloud apps.
 
 ---
 

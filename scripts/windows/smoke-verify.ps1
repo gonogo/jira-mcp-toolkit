@@ -151,7 +151,7 @@ if (Get-Command kontext -ErrorAction SilentlyContinue) {
 Write-Host ""
 if ($Fail -eq 0) {
     Write-Host "Smoke verify finished with no failures."
-    Write-Host "In your agent(s), confirm only the enabled Jira tools appear for jira-readonly / jira."
+    Write-Host "In your agent(s), confirm jira-readonly shows search, get issue, Development panel, fields, and versions (no writes)."
     exit 0
 }
 Write-Host "Smoke verify reported failures."

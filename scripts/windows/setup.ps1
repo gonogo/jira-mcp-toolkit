@@ -7,8 +7,8 @@ $ToolkitVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).
 $Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b" }
 $DefaultSiteUrl = "https://eaflood.atlassian.net"
 $DefaultFilter = "SUB"
-$ReadonlyTools = "jira_search,jira_get_issue"
-$WriteTools = "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+$ReadonlyTools = "jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions"
+$WriteTools = "jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
 $ReadonlyScopes = "read:jira-work, read:jira-user"
 $WriteScopes = "read:jira-work, write:jira-work, read:jira-user"
 $SecretName = if ($env:JIRA_MCP_SECRET_NAME) { $env:JIRA_MCP_SECRET_NAME } else { "jira-mcp-atlassian.api_token" }
@@ -360,7 +360,7 @@ $profileChoice = Read-MenuOne `
     "Which Jira actions may the assistant use? (Enter keeps readonly)" `
     1 `
     @(
-        "jira-readonly — search + get issue only (recommended)",
+        "jira-readonly — search, get issue, Development panel, fields, versions (recommended)",
         "jira — adds create / update / comment / transition",
         "both"
     )

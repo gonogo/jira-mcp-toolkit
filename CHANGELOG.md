@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Readonly profile now allowlists Development panel tools (`jira_get_issue_development_info`, `jira_get_issues_development_info`) plus `jira_search_fields` and `jira_get_project_versions`. Write profile includes the same read tools as a superset. Existing installs must re-run setup (or `configure-docker-mcp.py`) to refresh local Docker MCP allowlists.
+
+### Notes
+
+- Smoke: `jira_readonly` dry-run lists six tools; `jira_search_fields` and `jira_get_project_versions` succeed. `/rest/dev-status` may still 401 with scoped gateway tokens — see guide “Development panel and scoped tokens”.
+
 ## [1.0.0] - 2026-12-11
 
 First supported greenfield release for other users.
