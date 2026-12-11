@@ -8,8 +8,8 @@ In this repo the AI app doesn't start the Jira server directly. It starts the **
 
 "Hardened" means the setup is deliberately locked down in three ways:
 
-1. **Your scoped Atlassian API token never sits in a plain-text config file.** A **scoped API token** is a long secret string limited to the permissions you choose. Anyone who has it can act as you in Jira, within those permissions. The token is stored as a **Docker MCP Toolkit secret** called `jira-mcp-atlassian.api_token`. A secret is a value Docker MCP Toolkit keeps outside your config files and hands only to the container that needs it. The **MCP Gateway** (`docker mcp gateway run`) passes it into the container when the container starts. Your AI app never runs a shell script that reads the token out ("materialises" it), and the token never shows up in the app's own environment.
-2. **The MCP server runs inside a Docker container that the gateway manages.** The container uses a **pinned** image digest, a fixed fingerprint of the exact image contents. An `allowHosts` rule means it can only make network connections to `api.atlassian.com:443` (port 443 is HTTPS). The gateway also applies `no-new-privileges`, which stops processes in the container from gaining extra permissions, and caps CPU and memory. See [Gateway container hardening](#gateway-container-hardening) for exactly what is and isn't applied compared with a hand-written `docker run` command.
+1. **Your scoped Atlassian API token never sits in a plain-text config file.** A **scoped API token** is a long secret string limited to the permissions you choose. Anyone who has it can act as you in Jira, within those permissions. The token is stored as a **Docker MCP Toolkit secret** called `jira-mcp-atlassian.api_token`. A secret is a value Docker MCP Toolkit keeps outside your config files and hands only to the container that needs it. The **MCP Gateway** (`docker mcp gateway run`) passes it into the container when the container starts. Your AI app never sees the token, and the token never shows up in the app's own environment.
+2. **The MCP server runs inside a Docker container that the gateway manages.** The container uses a **pinned** image digest, a fixed fingerprint of the exact image contents. An `allowHosts` rule means it can only make network connections to `api.atlassian.com:443` (port 443 is HTTPS). The gateway also applies `no-new-privileges`, which stops processes in the container from gaining extra permissions, and caps CPU and memory. See [Gateway container hardening](#gateway-container-hardening) for exactly what is and isn't applied.
 3. **Only a short list of tools is switched on.** This is called an **allowlist**: everything is blocked unless it's explicitly allowed. The filtering happens twice. First, the `ENABLED_TOOLS` setting inside `sooperset/mcp-atlassian` (the Jira MCP server) controls which tools the server offers. Second, each Docker MCP profile has its own tool allowlist. By default the assistant can only search for issues and read them.
 
 It's **local**. Everything runs on your own computer, not through a hosted cloud service.
@@ -135,7 +135,7 @@ The script will:
 1. **Check that Docker and `docker mcp` work, then pull the pinned Docker image.** "Pull" means download the image from the registry.
 2. **Ask for your site URL, email and project filter.** It looks up your Cloud ID and sets the profile's `jira_url` to the Atlassian gateway URL that scoped tokens need. Site URL and project filter have defaults; email does not.
 3. **Ask which profile to install:** **readonly**, **writes**, or **both**. Pressing Enter keeps readonly. The next step shows the scopes that profile needs.
-4. **Save your scoped token as the Docker MCP secret** `jira-mcp-atlassian.api_token`, or let you keep or migrate an existing one. You type the token at a hidden prompt, so nothing appears on screen. Setup then **calls Jira's `/myself` endpoint** with that token against the gateway URL, and it won't continue until that check succeeds. If you still have a Keychain item called `jira-mcp-token` left over from the old launcher, setup can move it across for you.
+4. **Save your scoped token as the Docker MCP secret** `jira-mcp-atlassian.api_token`, or let you keep an existing one. You type the token at a hidden prompt, so nothing appears on screen. Setup then **calls Jira's `/myself` endpoint** with that token against the gateway URL, and it won't continue until that check succeeds.
 5. **Ask which AI apps to configure:** **cursor**, **claude**, **vscode**, or any combination from the checklist. Pressing Enter keeps cursor only.
 6. **Install the server YAML, create the profiles, and update your agent configs.** It copies the server YAML (the file that describes the Jira MCP server to Docker MCP Toolkit) into `~/.docker/mcp/catalogs/`, creates or updates the Docker MCP profiles, then backs up and merges each agent's config so every selected app runs `docker mcp gateway run --profile …`. If you only install one profile, the other one (the "sibling") is kept in sync with your new settings where it already exists.
 7. **Offer to install Kontext.** This is recommended but not required. Pressing Enter accepts the recommended Yes.
@@ -155,35 +155,11 @@ cd C:\path\to\jira-mcp-toolkit
 .\scripts\windows\setup.ps1
 ```
 
-The steps and the wizard work the same as on macOS, including the Cloud ID lookup and the scoped-token guidance. The token goes into **Docker MCP secrets**, and agents launch Jira through `docker mcp gateway run`. If you have a token saved by the old launcher in **Credential Manager** (Windows' built-in password store) under the target name `jira-mcp-token`, setup can move it across.
+The steps and the wizard work the same as on macOS, including the Cloud ID lookup and the scoped-token guidance. The token goes into **Docker MCP secrets**, and agents launch Jira through `docker mcp gateway run`.
 
 **Python 3** must be installed. The script uses it to configure Docker MCP profiles and to edit JSON config files safely. JSON is the text format these config files use, and editing it with a proper parser avoids breaking the file with a misplaced comma or bracket.
 
 If you get an error saying scripts can't run, your PowerShell **execution policy** may be blocking it. That's a Windows setting that controls whether scripts are allowed to run. Check your organisation's guidance before changing it.
-
----
-
-## Migrating from the Keychain / Credential Manager launcher
-
-Older versions of this repo used OS-specific `run-jira-mcp` scripts: `run-jira-mcp.sh` on macOS and `run-jira-mcp.ps1` on Windows. Each one read a token called `jira-mcp-token` from macOS Keychain or Windows Credential Manager and passed it into the container with `docker run -e`, which sets an environment variable inside the container. That approach has been **removed**. The token is now stored and passed in by Docker MCP Toolkit instead.
-
-To upgrade an existing machine:
-
-1. Update this repo (for example with `git pull`) and re-run setup from the repo root.
-2. When setup offers to **migrate** the old token into Docker MCP secrets, accept. Or paste a fresh scoped token instead.
-3. If you like, let setup delete the old Keychain or Credential Manager item.
-4. Restart your AI apps.
-
-Afterwards, each agent's config should show `command: docker` with the arguments `mcp gateway run --profile …`, and **no** `env` block for Jira. For example:
-
-```json
-"jira-readonly": {
-  "command": "docker",
-  "args": ["mcp", "gateway", "run", "--profile", "jira_readonly"]
-}
-```
-
-If an agent still points at `run-jira-mcp.sh` or `run-jira-mcp.ps1`, re-run setup for that agent, or restore a backup and let setup merge again.
 
 ---
 
@@ -307,7 +283,7 @@ kontext doctor
 | `outside the configured JIRA_PROJECTS_FILTER or could not be verified` | Despite the wording, this is often a **disguised auth failure** (a 401), not a wrong project filter. Re-run setup so the credential check passes, then restart the agent. |
 | Empty results or permission errors on search/get | The token may be missing `read:jira-work`, or your Atlassian user may lack the **Browse Projects** permission on that project. Check the scopes and the project filter. |
 | Missing Docker MCP secret | From the repo root, run `./scripts/macos/store-token.sh` (macOS) or `.\scripts\windows\store-token.ps1` (Windows), or just run setup again. Confirm with `docker mcp secret ls`. |
-| `could not store secret` / Keychain `-25299` (item already exists) | Fixed in current scripts, which remove the old secret before setting the new one. Update the repo and re-run setup or `store-token`. Manual workaround: run `docker mcp secret rm jira-mcp-atlassian.api_token`, then store it again. |
+| `could not store secret` / Keychain `-25299` (item already exists) | Docker MCP Toolkit stores secrets in the OS key store, and `secret set` fails if the name already exists. Setup and `store-token` remove the old secret before setting a new one. Manual workaround: run `docker mcp secret rm jira-mcp-atlassian.api_token`, then store it again. |
 | Profile missing / wrong tools | Re-run setup, or run `python3 scripts/configure-docker-mcp.py …` with the same URL, email and filter flags. Check with `docker mcp profile show jira_readonly` (or `jira`). |
 | Cloud ID lookup failed during setup | Open `https://<your-site>.atlassian.net/_edge/tenant_info` in a browser, copy the `cloudId` UUID, and paste it when setup asks. |
 | Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` |
@@ -396,13 +372,13 @@ What those flags mean:
 - `--security-opt no-new-privileges`: processes inside the container can't gain more privileges than they started with.
 - `--cpus 1 --memory 2Gb`: cap the container at one CPU and 2 GB of memory.
 
-Compared with the old hand-written launcher, the gateway **does** apply `no-new-privileges` and the resource limits. It does **not** currently apply these flags from the old launcher:
+The gateway **does** apply `no-new-privileges` and the resource limits. It does **not** currently apply:
 
 - `--read-only`: make the container's filesystem read-only.
 - `--tmpfs /tmp`: give it a temporary in-memory scratch folder.
 - `--cap-drop=ALL`: remove all Linux "capabilities", the fine-grained privileges a process can hold.
 
-To make up for the difference, treat Kontext policies that block `docker inspect` and `docker exec` (commands that could let an agent look inside or run commands in the container) as part of your remaining defences. Keep relying on `ENABLED_TOOLS`, the profile tool allowlists, scoped tokens, and Jira's own permissions. Jira's permissions are **RBAC**, role-based access control: what your Jira user is allowed to do in each project.
+Treat Kontext policies that block `docker inspect` and `docker exec` (commands that could let an agent look inside or run commands in the container) as part of your remaining defences. Keep relying on `ENABLED_TOOLS`, the profile tool allowlists, scoped tokens, and Jira's own permissions. Jira's permissions are **RBAC**, role-based access control: what your Jira user is allowed to do in each project.
 
 ### Why version `0.24.8`
 

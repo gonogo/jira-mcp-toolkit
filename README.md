@@ -112,14 +112,13 @@ See **[docs/guide.md](docs/guide.md)** for:
 - how Docker MCP Toolkit fits in
 - choosing which agents to set up
 - starting read-only and turning on writes later
-- migrating from the old Keychain launcher
 - using Kontext (watch first, then enforce)
 - why the Docker image is pinned
 - fixing common problems
 
 ## Safety model (short)
 
-1. **No tokens in config files.** The Docker MCP Gateway passes the secret into the container at start-up. Agents no longer run shell wrapper scripts that pull the token out of macOS Keychain or Windows Credential Manager.
+1. **No tokens in config files.** The Docker MCP Gateway passes the secret into the container at start-up. Agents never see or materialise the token.
 2. **Scoped tokens and the Atlassian gateway URL.** The token has only the permissions it needs (this is called "least privilege"), and API calls go through `api.atlassian.com/ex/jira/<cloudId>`.
 3. **Only allowed tools.** An **allowlist** blocks everything that isn't explicitly listed. Here it's applied twice: by `ENABLED_TOOLS` inside the container, and by the tool allowlist in each Docker MCP profile. The default is read-only.
 4. **Pinned image and a host allowlist.** `sooperset/mcp-atlassian` is pinned by digest. The gateway runs the container with `no-new-privileges`, a Docker setting that stops processes inside the container from gaining extra privileges. `allowHosts` limits the container's network access to `api.atlassian.com`.

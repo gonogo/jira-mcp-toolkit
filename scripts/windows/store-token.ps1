@@ -26,7 +26,7 @@ if ([string]::IsNullOrWhiteSpace($plain)) {
     throw "Token was empty."
 }
 
-# docker mcp secret set fails if the Keychain/credential item already exists.
+# docker mcp secret set fails if the secret already exists.
 $existing = (& docker mcp secret ls 2>$null | Out-String)
 if ($existing -like "*$SecretName*") {
     docker mcp secret rm $SecretName | Out-Null

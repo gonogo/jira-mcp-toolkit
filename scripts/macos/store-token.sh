@@ -29,7 +29,7 @@ while [[ -z "$token" ]]; do
   fi
 done
 
-# docker mcp secret set fails with Keychain -25299 if the item already exists.
+# docker mcp secret set fails if the secret already exists (macOS: Keychain -25299).
 if docker mcp secret ls 2>/dev/null | grep -Fq "$SECRET_NAME"; then
   docker mcp secret rm "$SECRET_NAME" >/dev/null
 fi

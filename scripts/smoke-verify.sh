@@ -62,7 +62,7 @@ check_no_token "$HOME/.cursor/mcp.json"
 check_no_token "$HOME/.claude.json"
 check_no_token "$HOME/Library/Application Support/Code/User/mcp.json"
 
-# 1b) Agent entries must use docker mcp gateway run (no legacy wrappers / env blocks)
+# 1b) Agent entries must use docker mcp gateway run (no unexpected env blocks)
 check_gateway_launch() {
   local file="$1" status=0 detail=""
   if [[ ! -f "$file" ]]; then
@@ -154,14 +154,7 @@ else
   fail "missing $SERVER_YAML"
 fi
 
-# 4) Legacy wrappers must be gone
-if [[ -e "$ROOT/scripts/macos/run-jira-mcp.sh" ]]; then
-  fail "legacy run-jira-mcp.sh still present"
-else
-  pass "legacy macOS launcher removed"
-fi
-
-# 5) Kontext doctor when installed
+# 4) Kontext doctor when installed
 if command -v kontext >/dev/null 2>&1; then
   if kontext doctor; then
     pass "kontext doctor"

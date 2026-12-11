@@ -138,10 +138,6 @@ if (Test-Path $ServerYaml) {
     Fail "missing $ServerYaml"
 }
 
-$legacy = Join-Path $Root "scripts\windows\run-jira-mcp.ps1"
-if (Test-Path $legacy) { Fail "legacy run-jira-mcp.ps1 still present" }
-else { Pass "legacy Windows launcher removed" }
-
 if (Get-Command kontext -ErrorAction SilentlyContinue) {
     & kontext doctor
     if ($LASTEXITCODE -eq 0) { Pass "kontext doctor" }

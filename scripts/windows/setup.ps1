@@ -10,7 +10,6 @@ $WriteTools = "jira_search,jira_get_issue,jira_create_issue,jira_update_issue,ji
 $ReadonlyScopes = "read:jira-work, read:jira-user"
 $WriteScopes = "read:jira-work, write:jira-work, read:jira-user"
 $SecretName = if ($env:JIRA_MCP_SECRET_NAME) { $env:JIRA_MCP_SECRET_NAME } else { "jira-mcp-atlassian.api_token" }
-$LegacyCredTarget = if ($env:JIRA_CREDENTIAL_TARGET) { $env:JIRA_CREDENTIAL_TARGET } else { "jira-mcp-token" }
 $TotalSteps = 7
 
 $UseColor = $true
@@ -164,7 +163,7 @@ function Test-DockerMcpSecretExists {
 }
 
 function Set-DockerMcpSecret([string]$Token) {
-    # docker mcp secret set fails if the Keychain/credential item already exists.
+    # docker mcp secret set fails if the secret already exists.
     if (Test-DockerMcpSecretExists) {
         docker mcp secret rm $SecretName | Out-Null
     }
@@ -202,18 +201,6 @@ function Read-PromptToken {
         throw "Token was empty."
     }
     return $plain
-}
-
-function Get-LegacyCredentialToken {
-    try {
-        if (-not (Get-Module -ListAvailable -Name CredentialManager)) { return $null }
-        Import-Module CredentialManager -ErrorAction Stop
-        $cred = Get-StoredCredential -Target $LegacyCredTarget -ErrorAction SilentlyContinue
-        if (-not $cred) { return $null }
-        return ($cred.GetNetworkCredential().Password).Trim()
-    } catch {
-        return $null
-    }
 }
 
 function Test-JiraAuth([string]$Token) {
@@ -406,7 +393,6 @@ Write-Host "The MCP gateway injects it into the container — it never appears i
 Write-Host ""
 
 $setupToken = $null
-$legacyToken = Get-LegacyCredentialToken
 
 if (Test-DockerMcpSecretExists) {
     Write-Info "Docker MCP secret '$SecretName' already exists."
@@ -416,35 +402,10 @@ if (Test-DockerMcpSecretExists) {
         Write-Ok "Token updated in Docker MCP secrets"
     } else {
         Write-Ok "Keeping existing Docker MCP secret"
-        if ($legacyToken) {
-            Write-Info "Using legacy Credential Manager token only to re-verify /myself (not written to config)."
-            $setupToken = $legacyToken
-        } else {
-            Write-Warn "Cannot re-read Docker MCP secrets for /myself. Paste the token once to verify."
-            $setupToken = Read-PromptToken
-            Set-DockerMcpSecret $setupToken
-            Write-Ok "Token confirmed in Docker MCP secrets"
-        }
-    }
-} elseif ($legacyToken) {
-    Write-Info "Found legacy Credential Manager target '$LegacyCredTarget' from the previous launcher path."
-    if (Read-Confirm "Migrate that token into Docker MCP secrets?" "Y") {
-        Set-DockerMcpSecret $legacyToken
-        $setupToken = $legacyToken
-        Write-Ok "Migrated token to Docker MCP secret $SecretName"
-        if (Read-Confirm "Remove legacy Credential Manager target '$LegacyCredTarget'?" "Y") {
-            try {
-                Import-Module CredentialManager -ErrorAction Stop
-                Remove-StoredCredential -Target $LegacyCredTarget -ErrorAction SilentlyContinue
-                Write-Ok "Removed legacy Credential Manager target"
-            } catch {
-                Write-Warn "Could not remove legacy credential automatically."
-            }
-        }
-    } else {
+        Write-Warn "Cannot re-read Docker MCP secrets for /myself. Paste the token once to verify."
         $setupToken = Read-PromptToken
         Set-DockerMcpSecret $setupToken
-        Write-Ok "Token stored in Docker MCP secrets"
+        Write-Ok "Token confirmed in Docker MCP secrets"
     }
 } else {
     Write-Info "Next you'll paste your scoped Jira API token. It is stored only as a"
@@ -482,7 +443,6 @@ while ($true) {
     }
 }
 $setupToken = $null
-$legacyToken = $null
 
 # --- 5. Agents ---
 Show-Step 5 "Agents"
@@ -595,7 +555,7 @@ function Invoke-Merge([string]$Label, [string]$ConfigPath, [string]$ServersKey, 
     try {
         $synced = Sync-SiblingEntry -ConfigPath $ConfigPath -ServersKey $ServersKey -EntriesPath $entriesForMerge
         if ($synced) {
-            Write-Info ("Also migrating sibling agent entry to gateway: {0}" -f ($synced -replace ',', ', '))
+            Write-Info ("Also syncing sibling agent entry: {0}" -f ($synced -replace ',', ', '))
         }
         $merge = Join-Path $Root "scripts\merge-mcp.py"
         $argsList = @(

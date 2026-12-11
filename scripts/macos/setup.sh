@@ -11,7 +11,6 @@ WRITE_TOOLS="jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira
 READONLY_SCOPES="read:jira-work, read:jira-user"
 WRITE_SCOPES="read:jira-work, write:jira-work, read:jira-user"
 SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
-LEGACY_KEYCHAIN_SERVICE="${JIRA_KEYCHAIN_SERVICE:-jira-mcp-token}"
 TOTAL_STEPS=7
 
 USE_COLOR=0
@@ -224,16 +223,8 @@ secret_exists() {
   docker mcp secret ls 2>/dev/null | grep -Fq "$SECRET_NAME"
 }
 
-legacy_keychain_token() {
-  local token
-  token="$(security find-generic-password -a "$USER" -s "$LEGACY_KEYCHAIN_SERVICE" -w 2>/dev/null || true)"
-  token="${token#"${token%%[![:space:]]*}"}"
-  token="${token%"${token##*[![:space:]]}"}"
-  printf '%s' "$token"
-}
-
 store_docker_mcp_secret() {
-  # $1 = token value. Replaces any existing Keychain-backed secret (set alone → -25299).
+  # $1 = token value. Replaces any existing secret first (set alone → -25299 on macOS).
   local value="$1"
   if secret_exists; then
     docker mcp secret rm "$SECRET_NAME" >/dev/null
@@ -459,7 +450,6 @@ echo "The MCP gateway injects it into the container — it never appears in mcp.
 echo
 
 SETUP_TOKEN=""
-LEGACY_TOKEN="$(legacy_keychain_token || true)"
 
 if secret_exists; then
   info "Docker MCP secret '${SECRET_NAME}' already exists."
@@ -469,29 +459,9 @@ if secret_exists; then
     ok "Token updated in Docker MCP secrets"
   else
     ok "Keeping existing Docker MCP secret"
-    if [[ -n "$LEGACY_TOKEN" ]]; then
-      info "Using legacy Keychain token only to re-verify /myself (not written to config)."
-      SETUP_TOKEN="$LEGACY_TOKEN"
-    else
-      warn "Cannot re-read Docker MCP secrets for /myself. Paste the token once to verify."
-      prompt_and_store_token
-      ok "Token confirmed in Docker MCP secrets"
-    fi
-  fi
-elif [[ -n "$LEGACY_TOKEN" ]]; then
-  info "Found legacy Keychain item '${LEGACY_KEYCHAIN_SERVICE}' from the previous launcher path."
-  if confirm "Migrate that token into Docker MCP secrets?" Y; then
-    store_docker_mcp_secret "$LEGACY_TOKEN"
-    SETUP_TOKEN="$LEGACY_TOKEN"
-    ok "Migrated token to Docker MCP secret ${SECRET_NAME}"
-    if confirm "Remove legacy Keychain item '${LEGACY_KEYCHAIN_SERVICE}'?" Y; then
-      security delete-generic-password -a "$USER" -s "$LEGACY_KEYCHAIN_SERVICE" >/dev/null 2>&1 || true
-      ok "Removed legacy Keychain item"
-    fi
-  else
-    info "Paste a scoped token to store in Docker MCP secrets."
+    warn "Cannot re-read Docker MCP secrets for /myself. Paste the token once to verify."
     prompt_and_store_token
-    ok "Token stored in Docker MCP secrets"
+    ok "Token confirmed in Docker MCP secrets"
   fi
 else
   info "Next you'll paste your scoped Jira API token. It is stored only as a"
@@ -513,7 +483,7 @@ while true; do
     remind_scoped_token
     warn "A successful one-off curl does not update Docker MCP secrets — paste the working token now."
     if ! confirm "Store a new scoped token and retry?" Y; then
-      unset SETUP_TOKEN LEGACY_TOKEN
+      unset SETUP_TOKEN
       err "Setup stopped: Jira credentials were not verified."
       exit 1
     fi
@@ -522,12 +492,12 @@ while true; do
     continue
   fi
   if ! confirm "Retry the credential check?" Y; then
-    unset SETUP_TOKEN LEGACY_TOKEN
+    unset SETUP_TOKEN
     err "Setup stopped: could not verify Jira credentials."
     exit 1
   fi
 done
-unset SETUP_TOKEN LEGACY_TOKEN
+unset SETUP_TOKEN
 
 # --- 5. Agents ---
 step 5 "Agents"
@@ -626,7 +596,6 @@ for name, desired in pair.items():
     sibling = servers.get(name)
     if not isinstance(sibling, dict):
         continue
-    # Rewrite legacy Keychain/wrapper entries to gateway form.
     entries[name] = dict(desired)
     synced.append(name)
 
@@ -646,7 +615,7 @@ merge_agent_config() {
   local synced
   synced="$(sync_sibling_entry "$config" "$servers_key" "$entries_for_merge" || true)"
   if [[ -n "${synced:-}" ]]; then
-    info "Also migrating sibling agent entry to gateway: ${synced//,/, }"
+    info "Also syncing sibling agent entry: ${synced//,/, }"
   fi
   python3 "$MERGE" --config "$config" --servers-key "$servers_key" --entries "$entries_for_merge" \
     ${extra_args[@]+"${extra_args[@]}"}
