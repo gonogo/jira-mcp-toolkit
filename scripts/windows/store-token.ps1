@@ -1,4 +1,4 @@
-# Store (or update) the Jira API token in Docker MCP Toolkit secrets.
+﻿# Store (or update) the Jira API token in Docker MCP Toolkit secrets.
 # Never writes the token to config files or the repo.
 $ErrorActionPreference = "Stop"
 

@@ -1,4 +1,4 @@
-# Interactive setup for jira-mcp-toolkit on Windows (Docker MCP Toolkit).
+﻿# Interactive setup for jira-mcp-toolkit on Windows (Docker MCP Toolkit).
 $ErrorActionPreference = "Stop"
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -505,7 +505,9 @@ if ($installWrite) {
 }
 
 $tmpEntriesBase = Join-Path $env:TEMP ("jira-mcp-toolkit-entries-{0}.json" -f [guid]::NewGuid().ToString("N"))
-ConvertTo-Json -InputObject $entries -Depth 8 | Set-Content -Path $tmpEntriesBase -Encoding UTF8
+# WriteAllText emits UTF-8 without a BOM; Set-Content -Encoding UTF8 adds one
+# on Windows PowerShell 5.1, which Python's json parser rejects.
+[System.IO.File]::WriteAllText($tmpEntriesBase, (ConvertTo-Json -InputObject $entries -Depth 8))
 
 function Sync-SiblingEntry([string]$ConfigPath, [string]$ServersKey, [string]$EntriesPath) {
     $code = @'
@@ -547,7 +549,11 @@ entries_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
 if synced:
     print(",".join(synced))
 '@
-    $out = & $py.Source -c $code $ConfigPath $ServersKey $EntriesPath 2>$null
+    # Feed the code on stdin: Windows PowerShell 5.1 strips embedded double
+    # quotes from native-command arguments, which corrupts `python -c $code`.
+    # Sibling sync is best-effort, so stderr must not become a terminating error.
+    $ErrorActionPreference = "Continue"
+    $out = $code | & $py.Source - $ConfigPath $ServersKey $EntriesPath 2>$null
     if ($LASTEXITCODE -eq 0 -and $out) { return [string]$out }
     return $null
 }

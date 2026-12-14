@@ -1,4 +1,4 @@
-# Non-interactive smoke checks after setup (Windows).
+﻿# Non-interactive smoke checks after setup (Windows).
 $ErrorActionPreference = "Continue"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $VersionFile = Join-Path $Root "VERSION"
@@ -46,7 +46,9 @@ for name, entry in servers.items():
             sys.exit(1)
 sys.exit(0)
 '@
-    & $py.Source -c $code $Path
+    # Code goes on stdin: Windows PowerShell 5.1 strips embedded double quotes
+    # from native-command arguments, which corrupts `python -c $code`.
+    $code | & $py.Source - $Path
     if ($LASTEXITCODE -eq 0) { Pass "no plaintext Jira token in $Path" }
     else { Fail "plaintext token risk in $Path" }
 }
@@ -89,7 +91,7 @@ if checked and bad:
     sys.exit(1)
 sys.exit(0)
 '@
-    & $py.Source -c $code $Path
+    $code | & $py.Source - $Path
     if ($LASTEXITCODE -eq 0) {
         Pass "agent entries use docker mcp gateway run in $Path (or no jira entries)"
     } else {
