@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
 ### Added
 
 - Readonly profile now allowlists Development panel tools (`jira_get_issue_development_info`, `jira_get_issues_development_info`) plus `jira_search_fields` and `jira_get_project_versions`. Write profile includes the same read tools as a superset. Existing installs must re-run setup (or `configure-docker-mcp.py` / `scripts/windows/configure-docker-mcp.ps1`) to refresh local Docker MCP allowlists.
@@ -32,5 +34,6 @@ First supported greenfield release for other users.
 - Optional Kontext install during setup.
 - Post-setup smoke-verify scripts for macOS and Windows.
 
-[Unreleased]: https://github.com/gonogo/jira-mcp-toolkit/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/gonogo/jira-mcp-toolkit/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/gonogo/jira-mcp-toolkit/releases/tag/v1.1.0
 [1.0.0]: https://github.com/gonogo/jira-mcp-toolkit/releases/tag/v1.0.0
