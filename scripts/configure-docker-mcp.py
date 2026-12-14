@@ -28,10 +28,16 @@ SERVER_NAME = "jira-mcp-atlassian"
 SERVER_YAML_NAME = "jira-mcp-atlassian.yaml"
 SECRET_NAME = "jira-mcp-atlassian.api_token"
 
-READONLY_TOOLS = "jira_search,jira_get_issue"
+READONLY_TOOLS = (
+    "jira_search,jira_get_issue,"
+    "jira_get_issue_development_info,jira_get_issues_development_info,"
+    "jira_search_fields,jira_get_project_versions"
+)
 WRITE_TOOLS = (
-    "jira_search,jira_get_issue,jira_create_issue,"
-    "jira_update_issue,jira_add_comment,jira_transition_issue"
+    "jira_search,jira_get_issue,"
+    "jira_get_issue_development_info,jira_get_issues_development_info,"
+    "jira_search_fields,jira_get_project_versions,"
+    "jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
 )
 
 # Docker MCP profile id -> (agent key, tools csv, tool name list)
@@ -39,7 +45,14 @@ PROFILES = {
     "jira_readonly": (
         "jira-readonly",
         READONLY_TOOLS,
-        ["jira_search", "jira_get_issue"],
+        [
+            "jira_search",
+            "jira_get_issue",
+            "jira_get_issue_development_info",
+            "jira_get_issues_development_info",
+            "jira_search_fields",
+            "jira_get_project_versions",
+        ],
     ),
     "jira": (
         "jira",
@@ -47,6 +60,10 @@ PROFILES = {
         [
             "jira_search",
             "jira_get_issue",
+            "jira_get_issue_development_info",
+            "jira_get_issues_development_info",
+            "jira_search_fields",
+            "jira_get_project_versions",
             "jira_create_issue",
             "jira_update_issue",
             "jira_add_comment",

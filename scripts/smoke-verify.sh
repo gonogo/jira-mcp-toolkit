@@ -169,7 +169,7 @@ fi
 echo
 if [[ "$FAIL" -eq 0 ]]; then
   echo "Smoke verify finished with no failures."
-  echo "In your agent(s), confirm only the enabled Jira tools appear for jira-readonly / jira."
+  echo "In your agent(s), confirm jira-readonly shows search, get issue, Development panel, fields, and versions (no writes)."
   exit 0
 fi
 echo "Smoke verify reported failures."

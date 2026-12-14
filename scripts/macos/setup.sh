@@ -7,8 +7,8 @@ TOOLKIT_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo "unkn
 IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
 DEFAULT_SITE_URL="https://eaflood.atlassian.net"
 DEFAULT_FILTER="SUB"
-READONLY_TOOLS="jira_search,jira_get_issue"
-WRITE_TOOLS="jira_search,jira_get_issue,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+READONLY_TOOLS="jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions"
+WRITE_TOOLS="jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
 READONLY_SCOPES="read:jira-work, read:jira-user"
 WRITE_SCOPES="read:jira-work, write:jira-work, read:jira-user"
 SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
@@ -417,7 +417,7 @@ ok "Identity set"
 # --- 3. Profile ---
 step 3 "Tool profile"
 menu_one "Which Jira actions may the assistant use? (Enter keeps readonly)" 1 \
-  "jira-readonly — search + get issue only (recommended)" \
+  "jira-readonly — search, get issue, Development panel, fields, versions (recommended)" \
   "jira — adds create / update / comment / transition" \
   "both"
 INSTALL_READONLY=0
