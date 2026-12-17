@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Interim image pin to `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:19846ec8ef2411571392df4740eb656550f39804378b6695bb050f63ab85f412` (fork of sooperset with embed support; upstream PR [#1983](https://github.com/sooperset/mcp-atlassian/pull/1983)). Re-pin to official sooperset when merged/released. Existing installs must re-run setup or configure helpers to refresh allowlists and the image.
+- Interim image pin bumped to `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:53af241d7b6dd9aa774f81a10eb25beaa1e907cae753ece5fead22b6684b3995` (adds `replace_description_media` + `jira_remove_description_media`; fork of sooperset with embed support; upstream PR [#1983](https://github.com/sooperset/mcp-atlassian/pull/1983)). Re-pin to official sooperset when merged/released. Existing installs must re-run setup or configure helpers to refresh allowlists and the image.
 
 ## [1.1.0] - 2026-12-14
 

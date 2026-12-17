@@ -83,7 +83,7 @@ Setup is an interactive wizard that runs in your terminal. Press Enter to keep a
 5. Points each agent's config at `docker mcp gateway run`, after saving a timestamped backup of the config.
 6. Offers to install Kontext.
 
-Pinned image (interim fork with Cloud attachment embeds): `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:19846ec8ef2411571392df4740eb656550f39804378b6695bb050f63ab85f412`. "Pinned" means the exact version and content fingerprint are fixed, so every install gets the same image. See [Why this pinned Docker image](docs/guide.md#why-this-exact-docker-image) for why this digest was chosen, the upstream PR, and how to re-pin to official `sooperset/mcp-atlassian` after merge.
+Pinned image (interim fork with Cloud attachment embeds): `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:53af241d7b6dd9aa774f81a10eb25beaa1e907cae753ece5fead22b6684b3995`. "Pinned" means the exact version and content fingerprint are fixed, so every install gets the same image. See [Why this pinned Docker image](docs/guide.md#why-this-exact-docker-image) for why this digest was chosen, the upstream PR, and how to re-pin to official `sooperset/mcp-atlassian` after merge.
 
 ## Defaults
 
