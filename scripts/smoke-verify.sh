@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLKIT_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo "unknown")"
-IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a}"
+IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:19846ec8ef2411571392df4740eb656550f39804378b6695bb050f63ab85f412}"
 SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
 SERVER_YAML="$ROOT/templates/docker-mcp/jira-mcp-atlassian.yaml"
 FAIL=0

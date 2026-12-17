@@ -282,7 +282,7 @@ kontext doctor
 | `could not store secret` / Keychain `-25299` (item already exists) | Docker MCP Toolkit stores secrets in the OS key store, and `secret set` fails if the name already exists. Setup and `store-token` remove the old secret before setting a new one. Manual workaround: run `docker mcp secret rm jira-mcp-atlassian.api_token`, then store it again. |
 | Profile missing / wrong tools | Re-run setup, or re-run the platform configure helper with the same URL, email and filter flags: macOS `python3 scripts/configure-docker-mcp.py …`, Windows `.\scripts\windows\configure-docker-mcp.ps1 …`. Check with `docker mcp profile show jira_readonly` (or `jira`). |
 | Cloud ID lookup failed during setup | Open `https://<your-site>.atlassian.net/_edge/tenant_info` in a browser, copy the `cloudId` UUID, and paste it when setup asks. |
-| Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a` (interim fork pin; see below) |
+| Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:19846ec8ef2411571392df4740eb656550f39804378b6695bb050f63ab85f412` (interim fork pin; see below) |
 | You want to undo a merge | Next to each config file there's a backup named like `mcp.json.bak.<timestamp>`. Copy it back over the config file, for example `cp ~/.cursor/mcp.json.bak.20261210-164800 ~/.cursor/mcp.json` |
 | `kontext doctor` reports problems | Run `kontext setup` again. On macOS, after upgrading Kontext, try `kontext doctor --fix`. |
 | You find a token written in a config file | That shouldn't happen and counts as a bug. Delete it from the file (or restore a clean backup), store the token only as a Docker MCP secret, and consider **revoking** the token (cancelling it in your Atlassian settings) and making a new one, since it was exposed. |
@@ -329,7 +329,7 @@ The repo also includes a script that automates some of these checks: `./scripts/
 
 This repo does **not** use the `:latest` tag. On Docker, `:latest` just means "whatever the publisher uploaded most recently", so what you get can change without warning. Instead, the repo pins both a specific release **and** the image's content fingerprint:
 
-`ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a`
+`ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:19846ec8ef2411571392df4740eb656550f39804378b6695bb050f63ab85f412`
 
 This is an **interim fork pin** of `sooperset/mcp-atlassian` that adds Cloud attachment embeds (`jira_embed_attachment` / Media Services UUID resolution). Upstream PR: https://github.com/sooperset/mcp-atlassian/pull/1983. When that merges and releases, re-pin to the official `ghcr.io/sooperset/mcp-atlassian:…@sha256:…` image with the normal bump procedure below. Until the fork image is published to GHCR, build it locally from the `gonogo/mcp-atlassian` `feature/jira-embed-attachment` branch.
 

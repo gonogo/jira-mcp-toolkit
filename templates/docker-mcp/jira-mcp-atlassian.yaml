@@ -12,7 +12,7 @@ type: server
 description: >-
   Pinned sooperset/mcp-atlassian with tool allowlisting via ENABLED_TOOLS.
   Secrets are injected by Docker MCP Gateway; never place tokens in mcp.json.
-image: ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a
+image: ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:19846ec8ef2411571392df4740eb656550f39804378b6695bb050f63ab85f412
 allowHosts:
   - api.atlassian.com:443
 secrets:
