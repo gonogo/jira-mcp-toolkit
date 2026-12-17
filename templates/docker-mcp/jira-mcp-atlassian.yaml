@@ -3,13 +3,16 @@
 # Add to a profile: docker mcp profile server add <id> --server file://jira-mcp-atlassian.yaml
 #
 # Pin both tag and digest. Bump via docs/guide.md (image bump procedure).
+# Interim pin: gonogo fork build of sooperset/mcp-atlassian with embed-attachment
+# support (PR https://github.com/sooperset/mcp-atlassian/pull/1983). Re-pin to
+# official ghcr.io/sooperset/mcp-atlassian when that merges and releases.
 name: jira-mcp-atlassian
 title: Hardened Jira MCP (sooperset)
 type: server
 description: >-
   Pinned sooperset/mcp-atlassian with tool allowlisting via ENABLED_TOOLS.
   Secrets are injected by Docker MCP Gateway; never place tokens in mcp.json.
-image: ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b
+image: ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a
 allowHosts:
   - api.atlassian.com:443
 secrets:
@@ -60,6 +63,12 @@ tools:
     description: Search Jira field definitions by keyword
   - name: jira_get_project_versions
     description: List fix versions for a Jira project
+  - name: jira_download_attachments
+    description: Download issue attachments as base64 or embedded images
+  - name: jira_get_issue_images
+    description: Get image attachments for LLM vision
+  - name: jira_get_attachment_reference
+    description: Resolve an attachment to its Media Services UUID for ADF embeds
   - name: jira_create_issue
     description: Create a Jira issue
   - name: jira_update_issue
@@ -68,3 +77,5 @@ tools:
     description: Add a comment to a Jira issue
   - name: jira_transition_issue
     description: Transition a Jira issue workflow status
+  - name: jira_embed_attachment
+    description: Embed an attachment in a Cloud issue description as ADF media

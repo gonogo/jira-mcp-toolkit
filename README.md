@@ -54,7 +54,7 @@ docker mcp version   # is MCP Toolkit enabled?
    "Classic" scopes are Atlassian's broad, older-style permissions, such as `read:jira-work`. The alternative is a long list of fine-grained "granular" scopes. One classic scope covers every API call these tools need.
 
 2. **Run setup from the repo root** (the top-level folder of this repo). Paste the token when asked. It goes into Docker MCP secrets, not a config file. Setup then does the following for you:
-   - It asks for the site URL you use in your browser, for example `https://eaflood.atlassian.net`.
+   - It asks for the site URL you use in your browser, for example `https://yourcompany.atlassian.net`.
    - It looks up your site's **Cloud ID**, the unique ID Atlassian gives every Jira Cloud site.
    - It builds the **gateway URL** that scoped tokens require, `https://api.atlassian.com/ex/jira/<cloudId>`, and saves it in your Docker MCP profiles. (This is Atlassian's API gateway, which is a different thing from the Docker MCP gateway.)
    - It **checks** your email and token with a live call to Jira's `/myself` endpoint, which returns your own user record, so you know the credentials work before anything else happens.
@@ -83,19 +83,19 @@ Setup is an interactive wizard that runs in your terminal. Press Enter to keep a
 5. Points each agent's config at `docker mcp gateway run`, after saving a timestamped backup of the config.
 6. Offers to install Kontext.
 
-Pinned image: `ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`. "Pinned" means the exact version and content fingerprint are fixed, so every install gets the same image. See [Why this pinned Docker image](docs/guide.md#why-this-exact-docker-image) for why this version and digest were chosen and how to update them safely.
+Pinned image (interim fork with Cloud attachment embeds): `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a`. "Pinned" means the exact version and content fingerprint are fixed, so every install gets the same image. See [Why this pinned Docker image](docs/guide.md#why-this-exact-docker-image) for why this digest was chosen, the upstream PR, and how to re-pin to official `sooperset/mcp-atlassian` after merge.
 
 ## Defaults
 
-Setup asks you for each of these. If you just press Enter, you get the defaults below.
+Setup asks for your site URL and project filter (required; no Enter defaults). Copy the site URL from the browser address bar while Jira is open (`https://<your-site>.atlassian.net`). The project key is the ticket prefix — for example `SUB` in `SUB-123` — visible on any issue key or URL, or under **Projects** in Jira.
 
-| Setting | Default |
+| Setting | Value |
 |---|---|
-| Site URL (browser) | `https://eaflood.atlassian.net` |
+| Site URL (browser) | You enter it (e.g. `https://yourcompany.atlassian.net`) |
 | `JIRA_URL` (Docker MCP profile config) | `https://api.atlassian.com/ex/jira/<cloudId>` (resolved from the site) |
-| `JIRA_PROJECTS_FILTER` | `SUB` |
-| Readonly tools | `jira_search`, `jira_get_issue`, `jira_get_issue_development_info`, `jira_get_issues_development_info`, `jira_search_fields`, `jira_get_project_versions` |
-| Write tools (opt-in) | plus create / update / comment / transition |
+| `JIRA_PROJECTS_FILTER` | You enter it (e.g. `SUB`) |
+| Readonly tools | search / get issue / Development panel / fields / versions, plus `jira_download_attachments`, `jira_get_issue_images`, `jira_get_attachment_reference` |
+| Write tools (opt-in) | plus create / update / comment / transition / `jira_embed_attachment` |
 
 `JIRA_PROJECTS_FILTER` limits the agent to the Jira projects you list. A project is identified by its **project key**, the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`. "Transition" means moving a ticket through its workflow, for example from "To Do" to "In Progress".
 

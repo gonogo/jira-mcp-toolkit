@@ -4,11 +4,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TOOLKIT_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo "unknown")"
-IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b}"
-DEFAULT_SITE_URL="https://eaflood.atlassian.net"
-DEFAULT_FILTER="SUB"
-READONLY_TOOLS="jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions"
-WRITE_TOOLS="jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+IMAGE="${MCP_ATLASSIAN_IMAGE:-ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a}"
+READONLY_TOOLS="jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference"
+WRITE_TOOLS="jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue,jira_embed_attachment"
 READONLY_SCOPES="read:jira-work, read:jira-user"
 WRITE_SCOPES="read:jira-work, write:jira-work, read:jira-user"
 SECRET_NAME="${JIRA_MCP_SECRET_NAME:-jira-mcp-atlassian.api_token}"
@@ -372,12 +370,19 @@ ok "Image ready"
 
 # --- 2. Identity ---
 step 2 "Jira identity"
-echo "Jira site URL — the address in your browser when using Jira"
-echo "(e.g. https://yourcompany.atlassian.net)."
+echo "Jira site URL — copy from the browser address bar while Jira is open."
+echo "It looks like https://<your-site>.atlassian.net"
+echo "(for example https://yourcompany.atlassian.net)."
 echo "Scoped API tokens need the Atlassian gateway URL, so setup looks up"
 echo "your Cloud ID from this site and stores that gateway URL in the Docker MCP profile."
-ask "Jira site URL" "$DEFAULT_SITE_URL"
-JIRA_SITE_URL="${REPLY%/}"
+while true; do
+  ask "Jira site URL"
+  JIRA_SITE_URL="${REPLY%/}"
+  if [[ -n "$JIRA_SITE_URL" ]]; then
+    break
+  fi
+  warn "Site URL is required."
+done
 CLOUD_ID=""
 if ! resolve_cloud_id "$JIRA_SITE_URL"; then
   echo
@@ -408,10 +413,18 @@ while true; do
   warn "Email is required."
 done
 echo
-echo "Projects filter — comma-separated Jira project keys the assistant may"
-echo "access (the ticket prefix, e.g. SUB in SUB-123)."
-ask "Jira projects filter" "$DEFAULT_FILTER"
-JIRA_PROJECTS_FILTER="$REPLY"
+echo "Projects filter — comma-separated Jira project keys the assistant may access."
+echo "The project key is the ticket prefix (for example SUB in SUB-123)."
+echo "Find it on any issue key or in the issue URL, or under Projects in Jira"
+echo "(project list / project settings)."
+while true; do
+  ask "Jira projects filter"
+  JIRA_PROJECTS_FILTER="$REPLY"
+  if [[ -n "$JIRA_PROJECTS_FILTER" ]]; then
+    break
+  fi
+  warn "At least one project key is required."
+done
 ok "Identity set"
 
 # --- 3. Profile ---

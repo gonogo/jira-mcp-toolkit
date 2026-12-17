@@ -10,7 +10,7 @@ In this repo the AI app doesn't start the Jira server directly. It starts the **
 
 1. **Your scoped Atlassian API token never sits in a plain-text config file.** A **scoped API token** is a long secret string limited to the permissions you choose. Anyone who has it can act as you in Jira, within those permissions. The token is stored as a **Docker MCP Toolkit secret** called `jira-mcp-atlassian.api_token`. A secret is a value Docker MCP Toolkit keeps outside your config files and hands only to the container that needs it. The **MCP Gateway** (`docker mcp gateway run`) passes it into the container when the container starts. Your AI app never sees the token, and the token never shows up in the app's own environment.
 2. **The MCP server runs inside a Docker container that the gateway manages.** The container uses a **pinned** image digest, a fixed fingerprint of the exact image contents. An `allowHosts` rule means it can only make network connections to `api.atlassian.com:443` (port 443 is HTTPS). The gateway also applies `no-new-privileges`, which stops processes in the container from gaining extra permissions, and caps CPU and memory. See [Gateway container hardening](#gateway-container-hardening) for exactly what is and isn't applied.
-3. **Only a short list of tools is switched on.** This is called an **allowlist**: everything is blocked unless it's explicitly allowed. The filtering happens twice. First, the `ENABLED_TOOLS` setting inside `sooperset/mcp-atlassian` (the Jira MCP server) controls which tools the server offers. Second, each Docker MCP profile has its own tool allowlist. By default the assistant can search for issues, read them, and fetch Development panel (linked PRs/branches), field definitions, and project versions.
+3. **Only a short list of tools is switched on.** This is called an **allowlist**: everything is blocked unless it's explicitly allowed. The filtering happens twice. First, the `ENABLED_TOOLS` setting inside `sooperset/mcp-atlassian` (the Jira MCP server) controls which tools the server offers. Second, each Docker MCP profile has its own tool allowlist. By default the assistant can search for issues, read them, fetch Development panel (linked PRs/branches), field definitions, project versions, and view or download attachments and images.
 
 It's **local**. Everything runs on your own computer, not through a hosted cloud service.
 
@@ -20,8 +20,8 @@ It's **local**. Everything runs on your own computer, not through a hosted cloud
 
 | Piece | What it does |
 |---|---|
-| `jira-readonly` (default) | An MCP server entry that can search for issues, open them, and read Development panel / fields / versions. It can't change anything. Agent key `jira-readonly` → Docker MCP profile `jira_readonly`. |
-| `jira` (you choose to add it) | A second MCP server entry that can also create and update issues, add comments, and **transition** issues. Transitioning means moving an issue through its workflow, for example from "To Do" to "In Progress". Agent key `jira` → Docker MCP profile `jira`. |
+| `jira-readonly` (default) | An MCP server entry that can search for issues, open them, read Development panel / fields / versions, and download or view attachments and images. It can't change anything. Agent key `jira-readonly` → Docker MCP profile `jira_readonly`. |
+| `jira` (you choose to add it) | A second MCP server entry that can also create and update issues, add comments, **transition** issues, and **embed** uploaded files into Cloud descriptions. Transitioning means moving an issue through its workflow, for example from "To Do" to "In Progress". Agent key `jira` → Docker MCP profile `jira`. |
 | Docker MCP secret | Stores your token as `jira-mcp-atlassian.api_token`. The token is never written into config files. |
 | Docker MCP Gateway | Agents run `docker mcp gateway run --profile …`. The gateway starts the pinned container and injects the secret. |
 | Kontext (recommended) | An optional security layer that watches what the AI assistant tries to do. It can start by just observing and later block risky actions. |
@@ -33,18 +33,13 @@ The table has two kinds of names, and it helps to keep them apart:
 
 Together, the two `jira-*` entries give you two versions of the same Jira server with different tool allowlists. This guide calls them **profiles**.
 
-During setup you'll be asked for your Jira **site URL** (the address in your browser) and a **project filter**.
+During setup you'll be asked for your Jira **site URL** and a **project filter** (both required; there are no Enter defaults).
 
+- Copy the **site URL** from the browser address bar while Jira is open. It looks like `https://<your-site>.atlassian.net` (for example `https://yourcompany.atlassian.net`).
 - Setup looks up your site's **Cloud ID**, the unique ID Atlassian gives each Jira Cloud site. It uses that to build the Atlassian **gateway** URL that scoped tokens require, and saves it in each Docker MCP profile. (Atlassian's API gateway is a separate thing from the Docker MCP Gateway.)
-- The project filter limits the assistant to certain Jira projects. Each project has a short **project key**, the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`.
+- The project filter limits the assistant to certain Jira projects. Each project has a short **project key**, the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`. Find it on any issue key or in the issue URL, or under **Projects** in Jira (project list / project settings).
 
-The templates ship with these defaults:
-
-- Site (browser): `https://eaflood.atlassian.net`
-- API URL stored as profile config `jira_url`: `https://api.atlassian.com/ex/jira/<cloudId>`
-- Projects filter: `SUB`
-
-If your Jira site or projects are different, enter your own values when setup asks.
+The API URL stored as profile config `jira_url` is always the gateway form: `https://api.atlassian.com/ex/jira/<cloudId>`.
 
 ---
 
@@ -54,7 +49,7 @@ This toolkit assumes you're using a **scoped** Atlassian API token, which Atlass
 
 | Kind of URL | Example | Use with scoped token? |
 |---|---|---|
-| Site (browser) | `https://eaflood.atlassian.net` | No — typically `401 Unauthorized` |
+| Site (browser) | `https://yourcompany.atlassian.net` | No — typically `401 Unauthorized` |
 | Gateway (API) | `https://api.atlassian.com/ex/jira/<cloudId>` | Yes |
 
 Setup handles this for you. It asks for the site URL, fetches `https://<site>/_edge/tenant_info` to read your `cloudId`, and saves the gateway URL in the Docker MCP profile. If the lookup fails, you can open that `tenant_info` page in a browser and copy the ID yourself. It's a **UUID**, a long identifier like `1a2b3c4d-....`. For example:
@@ -260,6 +255,7 @@ kontext doctor
 
 - **For looking things up,** ask the assistant to use the `jira-readonly` tools. For example: "Using jira-readonly, summarise SUB-123 and list its open sub-tasks."
 - **For changes,** ask it to use the `jira` server, if you installed it. For example: "Using jira, add a comment to SUB-123 saying the fix is deployed."
+- **Attachments and screenshots.** The container cannot read host file paths, so uploads must use `jira_update_issue` with `attachments_base64` (filename + base64 content), not a local path in `attachments`. Markdown `![…](…)` does **not** inline images on Jira Cloud. To put a screenshot in the description, upload then call `jira_embed_attachment` (optionally with `after_heading`, for example `Screen design`), or pass `attachments_base64` directly to `jira_embed_attachment` to upload and embed in one step. Use `jira_get_issue_images` / `jira_download_attachments` to view existing files.
 - **The token only ever passes from the gateway into the container.** Agent configs never contain it. To **rotate** the token (swap it for a new one, for example when it's about to expire), run the store-token script or re-run setup:
 
   ```bash
@@ -286,7 +282,7 @@ kontext doctor
 | `could not store secret` / Keychain `-25299` (item already exists) | Docker MCP Toolkit stores secrets in the OS key store, and `secret set` fails if the name already exists. Setup and `store-token` remove the old secret before setting a new one. Manual workaround: run `docker mcp secret rm jira-mcp-atlassian.api_token`, then store it again. |
 | Profile missing / wrong tools | Re-run setup, or re-run the platform configure helper with the same URL, email and filter flags: macOS `python3 scripts/configure-docker-mcp.py …`, Windows `.\scripts\windows\configure-docker-mcp.ps1 …`. Check with `docker mcp profile show jira_readonly` (or `jira`). |
 | Cloud ID lookup failed during setup | Open `https://<your-site>.atlassian.net/_edge/tenant_info` in a browser, copy the `cloudId` UUID, and paste it when setup asks. |
-| Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b` |
+| Docker errors | Is Docker Desktop running? Has the image been downloaded? You can download it manually with `docker pull ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a` (interim fork pin; see below) |
 | You want to undo a merge | Next to each config file there's a backup named like `mcp.json.bak.<timestamp>`. Copy it back over the config file, for example `cp ~/.cursor/mcp.json.bak.20261210-164800 ~/.cursor/mcp.json` |
 | `kontext doctor` reports problems | Run `kontext setup` again. On macOS, after upgrading Kontext, try `kontext doctor --fix`. |
 | You find a token written in a config file | That shouldn't happen and counts as a bug. Delete it from the file (or restore a clean backup), store the token only as a Docker MCP secret, and consider **revoking** the token (cancelling it in your Atlassian settings) and making a new one, since it was exposed. |
@@ -333,7 +329,9 @@ The repo also includes a script that automates some of these checks: `./scripts/
 
 This repo does **not** use the `:latest` tag. On Docker, `:latest` just means "whatever the publisher uploaded most recently", so what you get can change without warning. Instead, the repo pins both a specific release **and** the image's content fingerprint:
 
-`ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b`
+`ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a`
+
+This is an **interim fork pin** of `sooperset/mcp-atlassian` that adds Cloud attachment embeds (`jira_embed_attachment` / Media Services UUID resolution). Upstream PR: https://github.com/sooperset/mcp-atlassian/pull/1983. When that merges and releases, re-pin to the official `ghcr.io/sooperset/mcp-atlassian:…@sha256:…` image with the normal bump procedure below. Until the fork image is published to GHCR, build it locally from the `gonogo/mcp-atlassian` `feature/jira-embed-attachment` branch.
 
 Here's that name broken into parts:
 

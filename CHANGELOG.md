@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Allowlist attachment view tools on both profiles: `jira_download_attachments`, `jira_get_issue_images`, `jira_get_attachment_reference`.
+- Write profile: `jira_embed_attachment` to place Cloud ADF media in an issue description (after a heading, at end, or replace same filename).
+- Guide notes for `attachments_base64` uploads (required in Docker) and why Markdown images do not embed on Cloud.
+
+### Changed
+
+- Interim image pin to `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a` (fork of sooperset with embed support; upstream PR [#1983](https://github.com/sooperset/mcp-atlassian/pull/1983)). Re-pin to official sooperset when merged/released. Existing installs must re-run setup or configure helpers to refresh allowlists and the image.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

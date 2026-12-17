@@ -28,13 +28,16 @@ $SecretName = "jira-mcp-atlassian.api_token"
 $ReadonlyTools = (
     "jira_search,jira_get_issue," +
     "jira_get_issue_development_info,jira_get_issues_development_info," +
-    "jira_search_fields,jira_get_project_versions"
+    "jira_search_fields,jira_get_project_versions," +
+    "jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference"
 )
 $WriteTools = (
     "jira_search,jira_get_issue," +
     "jira_get_issue_development_info,jira_get_issues_development_info," +
     "jira_search_fields,jira_get_project_versions," +
-    "jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+    "jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference," +
+    "jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue," +
+    "jira_embed_attachment"
 )
 
 $ReadonlyToolNames = @(
@@ -43,7 +46,10 @@ $ReadonlyToolNames = @(
     "jira_get_issue_development_info",
     "jira_get_issues_development_info",
     "jira_search_fields",
-    "jira_get_project_versions"
+    "jira_get_project_versions",
+    "jira_download_attachments",
+    "jira_get_issue_images",
+    "jira_get_attachment_reference"
 )
 $WriteToolNames = @(
     "jira_search",
@@ -52,10 +58,14 @@ $WriteToolNames = @(
     "jira_get_issues_development_info",
     "jira_search_fields",
     "jira_get_project_versions",
+    "jira_download_attachments",
+    "jira_get_issue_images",
+    "jira_get_attachment_reference",
     "jira_create_issue",
     "jira_update_issue",
     "jira_add_comment",
-    "jira_transition_issue"
+    "jira_transition_issue",
+    "jira_embed_attachment"
 )
 
 # Docker MCP profile id -> agent key, tools csv, tool name list

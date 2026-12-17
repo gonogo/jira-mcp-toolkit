@@ -4,11 +4,9 @@ $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $VersionFile = Join-Path $Root "VERSION"
 $ToolkitVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "unknown" }
-$Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/sooperset/mcp-atlassian:0.24.8@sha256:a62b1725c31ef2ac50074eb8b1dac88f9167fa56901b2dfa0a45414225e3431b" }
-$DefaultSiteUrl = "https://eaflood.atlassian.net"
-$DefaultFilter = "SUB"
-$ReadonlyTools = "jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions"
-$WriteTools = "jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue"
+$Image = if ($env:MCP_ATLASSIAN_IMAGE) { $env:MCP_ATLASSIAN_IMAGE } else { "ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:aad5225502f0043971ef2e6f98ef1e49e3117e507aba06af521dffd75e76084a" }
+$ReadonlyTools = "jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference"
+$WriteTools = "jira_search,jira_get_issue,jira_get_issue_development_info,jira_get_issues_development_info,jira_search_fields,jira_get_project_versions,jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference,jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue,jira_embed_attachment"
 $ReadonlyScopes = "read:jira-work, read:jira-user"
 $WriteScopes = "read:jira-work, write:jira-work, read:jira-user"
 $SecretName = if ($env:JIRA_MCP_SECRET_NAME) { $env:JIRA_MCP_SECRET_NAME } else { "jira-mcp-atlassian.api_token" }
@@ -320,11 +318,16 @@ Write-Ok "Image ready"
 
 # --- 2. Identity ---
 Show-Step 2 "Jira identity"
-Write-Host "Jira site URL — the address in your browser when using Jira"
-Write-Host "(e.g. https://yourcompany.atlassian.net)."
+Write-Host "Jira site URL — copy from the browser address bar while Jira is open."
+Write-Host "It looks like https://<your-site>.atlassian.net"
+Write-Host "(for example https://yourcompany.atlassian.net)."
 Write-Host "Scoped API tokens need the Atlassian gateway URL, so setup looks up"
 Write-Host "your Cloud ID from this site and stores that gateway URL in the Docker MCP profile."
-$JiraSiteUrl = (Read-Ask "Jira site URL" $DefaultSiteUrl).TrimEnd('/')
+while ($true) {
+    $JiraSiteUrl = (Read-Ask "Jira site URL").TrimEnd('/')
+    if (-not [string]::IsNullOrWhiteSpace($JiraSiteUrl)) { break }
+    Write-Warn "Site URL is required."
+}
 $CloudId = Resolve-CloudId $JiraSiteUrl
 if ([string]::IsNullOrWhiteSpace($CloudId)) {
     Write-Host ""
@@ -349,9 +352,15 @@ while ($true) {
     Write-Warn "Email is required."
 }
 Write-Host ""
-Write-Host "Projects filter — comma-separated Jira project keys the assistant may"
-Write-Host "access (the ticket prefix, e.g. SUB in SUB-123)."
-$JiraProjectsFilter = Read-Ask "Jira projects filter" $DefaultFilter
+Write-Host "Projects filter — comma-separated Jira project keys the assistant may access."
+Write-Host "The project key is the ticket prefix (for example SUB in SUB-123)."
+Write-Host "Find it on any issue key or in the issue URL, or under Projects in Jira"
+Write-Host "(project list / project settings)."
+while ($true) {
+    $JiraProjectsFilter = Read-Ask "Jira projects filter"
+    if (-not [string]::IsNullOrWhiteSpace($JiraProjectsFilter)) { break }
+    Write-Warn "At least one project key is required."
+}
 Write-Ok "Identity set"
 
 # --- 3. Profile ---
