@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Interim image pin bumped to `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:53af241d7b6dd9aa774f81a10eb25beaa1e907cae753ece5fead22b6684b3995` (adds `replace_description_media` + `jira_remove_description_media`; fork of sooperset with embed support; upstream PR [#1983](https://github.com/sooperset/mcp-atlassian/pull/1983)). Re-pin to official sooperset when merged/released. Existing installs must re-run setup or configure helpers to refresh allowlists and the image.
+- Interim image pin bumped to `ghcr.io/gonogo/mcp-atlassian:embed-attachment@sha256:9031ea1902dba0435a729d79741d822bbf8d03f9604b402a3ac7645b43b2b9e9` (adds native ADF description round-trip via `description_format=adf` on get and ADF objects on update/create, plus prior `replace_description_media` / `jira_remove_description_media`; fork of sooperset with embed support; upstream PR [#1983](https://github.com/sooperset/mcp-atlassian/pull/1983)). Re-pin to official sooperset when merged/released. Existing installs must re-run setup or configure helpers to refresh allowlists and the image.
 
 ## [1.1.0] - 2026-12-14
 
