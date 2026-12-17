@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Allowlist attachment view tools on both profiles: `jira_download_attachments`, `jira_get_issue_images`, `jira_get_attachment_reference`.
 - Write profile: `jira_embed_attachment` to place Cloud ADF media in an issue description (after a heading, at end, or replace same filename).
-- Guide notes for `attachments_base64` uploads (required in Docker) and why Markdown images do not embed on Cloud.
+- Write profile: `jira_remove_description_media` to drop description media by filename, media_id, or all.
+- Guide notes for `attachments_base64` uploads (required in Docker), why Markdown images do not embed on Cloud, `replace_description_media` on `jira_update_issue`, and orphan cleanup.
 
 ### Changed
 

@@ -40,7 +40,7 @@ WRITE_TOOLS = (
     "jira_search_fields,jira_get_project_versions,"
     "jira_download_attachments,jira_get_issue_images,jira_get_attachment_reference,"
     "jira_create_issue,jira_update_issue,jira_add_comment,jira_transition_issue,"
-    "jira_embed_attachment"
+    "jira_embed_attachment,jira_remove_description_media"
 )
 
 # Docker MCP profile id -> (agent key, tools csv, tool name list)
@@ -78,6 +78,7 @@ PROFILES = {
             "jira_add_comment",
             "jira_transition_issue",
             "jira_embed_attachment",
+            "jira_remove_description_media",
         ],
     ),
 }

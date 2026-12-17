@@ -79,3 +79,5 @@ tools:
     description: Transition a Jira issue workflow status
   - name: jira_embed_attachment
     description: Embed an attachment in a Cloud issue description as ADF media
+  - name: jira_remove_description_media
+    description: Remove Cloud description media nodes by filename, media_id, or all

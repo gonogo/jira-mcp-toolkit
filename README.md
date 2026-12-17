@@ -95,7 +95,7 @@ Setup asks for your site URL and project filter (required; no Enter defaults). C
 | `JIRA_URL` (Docker MCP profile config) | `https://api.atlassian.com/ex/jira/<cloudId>` (resolved from the site) |
 | `JIRA_PROJECTS_FILTER` | You enter it (e.g. `SUB`) |
 | Readonly tools | search / get issue / Development panel / fields / versions, plus `jira_download_attachments`, `jira_get_issue_images`, `jira_get_attachment_reference` |
-| Write tools (opt-in) | plus create / update / comment / transition / `jira_embed_attachment` |
+| Write tools (opt-in) | plus create / update / comment / transition / `jira_embed_attachment` / `jira_remove_description_media` |
 
 `JIRA_PROJECTS_FILTER` limits the agent to the Jira projects you list. A project is identified by its **project key**, the prefix on its ticket numbers, so `SUB` is the key in `SUB-123`. "Transition" means moving a ticket through its workflow, for example from "To Do" to "In Progress".
 
